@@ -1,4 +1,7 @@
+use leptos::prelude::*;
+
 mod app;
+mod install;
 mod model;
 mod route;
 mod sos;
@@ -8,7 +11,9 @@ mod ui;
 
 fn main() {
     console_error_panic_hook::set_once();
-    leptos::mount::mount_to_body(app::App);
+    leptos::mount::mount_to_body(|| {
+        view! { <install::InstallGate><app::App /></install::InstallGate> }
+    });
     register_service_worker();
 }
 
