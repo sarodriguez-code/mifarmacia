@@ -1,12 +1,15 @@
 use leptos::prelude::*;
 
 mod app;
+mod cloud;
+mod config;
 mod install;
 mod model;
 mod photos;
 mod route;
 mod sos;
 mod storage;
+mod sync;
 mod tutor;
 mod ui;
 

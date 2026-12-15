@@ -101,6 +101,7 @@ pub fn App() -> impl IntoView {
 
     let settings = persistent("mifarmacia:settings", Settings::default());
     let routes = persistent("mifarmacia:routes", Routes::default());
+    provide_context(crate::sync::Cloud::new(settings, routes));
     // Las fotos viven en IndexedDB; se migran las antiguas y se pide no perder los datos por falta de espacio.
     crate::photos::request_persistence();
     leptos::task::spawn_local(crate::photos::migrate_and_clean(routes));

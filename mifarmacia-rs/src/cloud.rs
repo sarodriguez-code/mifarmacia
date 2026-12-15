@@ -1,0 +1,233 @@
+//! Cliente mínimo de Supabase (inicio de sesión con código y tabla `personas`) sobre `fetch`.
+
+use leptos::prelude::*;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+use wasm_bindgen::{JsCast, JsValue};
+use wasm_bindgen_futures::JsFuture;
+use web_sys::{Headers, RequestInit, Response};
+
+use crate::config::{SUPABASE_KEY, SUPABASE_URL};
+
+const SESSION_KEY: &str = "mifarmacia:session";
+
+#[derive(Clone, PartialEq, Debug)]
+pub enum Error {
+    /// Sin conexión o servidor inalcanzable.
+    Offline,
+    /// La sesión ya no vale: hay que volver a entrar.
+    Auth,
+    /// El servidor ha respondido con un error; lleva un mensaje listo para mostrar.
+    Server(String),
+}
+
+impl Error {
+    pub fn message(&self) -> String {
+        match self {
+            Error::Offline => "No hay conexión. Se guardará en este dispositivo y se subirá cuando vuelva la cobertura.".into(),
+            Error::Auth => "La sesión ha caducado. Vuelve a entrar con un código.".into(),
+            Error::Server(text) => text.clone(),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
+pub struct Session {
+    pub access_token: String,
+    pub refresh_token: String,
+    /// Segundos desde 1970 en los que caduca el token de acceso.
+    pub expires_at: f64,
+    pub user_id: String,
+    pub email: String,
+}
+
+/// Lo que hay guardado en la nube para este tutor.
+#[derive(Clone, Debug)]
+pub struct Remote {
+    pub ajustes: Value,
+    pub rutas: Value,
+    pub updated_at: String,
+}
+
+fn now_secs() -> f64 {
+    js_sys::Date::now() / 1000.0
+}
+
+fn local_storage() -> Option<web_sys::Storage> {
+    window().local_storage().ok().flatten()
+}
+
+pub fn stored_session() -> Option<Session> {
+    let raw = local_storage()?.get_item(SESSION_KEY).ok().flatten()?;
+    serde_json::from_str(&raw).ok()
+}
+
+fn store_session(session: &Session) {
+    if let (Some(storage), Ok(json)) = (local_storage(), serde_json::to_string(session)) {
+        let _ = storage.set_item(SESSION_KEY, &json);
+    }
+}
+
+fn clear_session() {
+    if let Some(storage) = local_storage() {
+        let _ = storage.remove_item(SESSION_KEY);
+    }
+}
+
+async fn request(method: &str, path: &str, token: Option<&str>, body: Option<Value>, prefer: Option<&str>) -> Result<(u16, Value), Error> {
+    let headers = Headers::new().map_err(|_| Error::Offline)?;
+    let _ = headers.set("apikey", SUPABASE_KEY);
+    let _ = headers.set("Content-Type", "application/json");
+    if let Some(token) = token {
+        let _ = headers.set("Authorization", &format!("Bearer {token}"));
+    }
+    if let Some(prefer) = prefer {
+        let _ = headers.set("Prefer", prefer);
+    }
+    let init = RequestInit::new();
+    init.set_method(method);
+    init.set_headers(&headers);
+    if let Some(body) = body {
+        init.set_body(&JsValue::from_str(&body.to_string()));
+    }
+    let response = JsFuture::from(window().fetch_with_str_and_init(&format!("{SUPABASE_URL}{path}"), &init))
+        .await
+        .map_err(|_| Error::Offline)?
+        .dyn_into::<Response>()
+        .map_err(|_| Error::Offline)?;
+    let status = response.status();
+    let text = match response.text() {
+        Ok(promise) => JsFuture::from(promise).await.ok().and_then(|v| v.as_string()).unwrap_or_default(),
+        Err(_) => String::new(),
+    };
+    Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+}
+
+fn server_message(status: u16, value: &Value, fallback: &str) -> Error {
+    if status == 429 {
+        return Error::Server("Demasiados intentos seguidos. Espera unos minutos y vuelve a probar.".into());
+    }
+    let detail = ["error_code", "code", "msg", "message"].iter().find_map(|k| value[*k].as_str()).unwrap_or("");
+    if detail.contains("rate_limit") {
+        return Error::Server("Se han pedido demasiados códigos. Espera unos minutos y vuelve a probar.".into());
+    }
+    Error::Server(fallback.into())
+}
+
+fn session_from(value: &Value) -> Option<Session> {
+    Some(Session {
+        access_token: value["access_token"].as_str()?.to_string(),
+        refresh_token: value["refresh_token"].as_str()?.to_string(),
+        expires_at: now_secs() + value["expires_in"].as_f64().unwrap_or(3600.0),
+        user_id: value["user"]["id"].as_str()?.to_string(),
+        email: value["user"]["email"].as_str().unwrap_or_default().to_string(),
+    })
+}
+
+/// Pide que se envíe un código de un solo uso al correo. Si el correo no existe, se crea la cuenta.
+pub async fn send_code(email: &str) -> Result<(), Error> {
+    let (status, value) = request("POST", "/auth/v1/otp", None, Some(json!({ "email": email, "create_user": true })), None).await?;
+    if (200..300).contains(&status) {
+        Ok(())
+    } else {
+        Err(server_message(status, &value, "No se pudo enviar el código. Revisa el correo e inténtalo de nuevo."))
+    }
+}
+
+/// Comprueba el código recibido y guarda la sesión.
+pub async fn verify_code(email: &str, code: &str) -> Result<Session, Error> {
+    let body = json!({ "type": "email", "email": email, "token": code });
+    let (status, value) = request("POST", "/auth/v1/verify", None, Some(body), None).await?;
+    if !(200..300).contains(&status) {
+        return Err(if status == 429 {
+            server_message(status, &value, "")
+        } else {
+            Error::Server("El código no es correcto o ha caducado. Pide uno nuevo.".into())
+        });
+    }
+    let session = session_from(&value).ok_or_else(|| Error::Server("Respuesta inesperada del servidor.".into()))?;
+    store_session(&session);
+    Ok(session)
+}
+
+/// Devuelve una sesión con el token en vigor, renovándolo si está a punto de caducar.
+pub async fn ensure_session() -> Result<Session, Error> {
+    let session = stored_session().ok_or(Error::Auth)?;
+    if session.expires_at - now_secs() > 60.0 {
+        return Ok(session);
+    }
+    let body = json!({ "refresh_token": session.refresh_token });
+    let (status, value) = request("POST", "/auth/v1/token?grant_type=refresh_token", None, Some(body), None).await?;
+    if status == 400 || status == 401 || status == 403 {
+        clear_session();
+        return Err(Error::Auth);
+    }
+    if !(200..300).contains(&status) {
+        return Err(Error::Server("No se pudo renovar la sesión.".into()));
+    }
+    let renewed = session_from(&value).ok_or(Error::Auth)?;
+    store_session(&renewed);
+    Ok(renewed)
+}
+
+/// Cierra la sesión en este dispositivo (y en el servidor, si hay conexión).
+pub async fn sign_out() {
+    if let Some(session) = stored_session() {
+        let _ = request("POST", "/auth/v1/logout", Some(&session.access_token), None, None).await;
+    }
+    clear_session();
+}
+
+pub async fn pull(session: &Session) -> Result<Option<Remote>, Error> {
+    let path = "/rest/v1/personas?select=ajustes,rutas,updated_at&limit=1";
+    let (status, value) = request("GET", path, Some(&session.access_token), None, None).await?;
+    if status == 401 {
+        return Err(Error::Auth);
+    }
+    if !(200..300).contains(&status) {
+        return Err(Error::Server("No se pudieron leer los datos de la nube.".into()));
+    }
+    Ok(value.as_array().and_then(|rows| rows.first()).map(|row| Remote {
+        ajustes: row["ajustes"].clone(),
+        rutas: row["rutas"].clone(),
+        updated_at: row["updated_at"].as_str().unwrap_or_default().to_string(),
+    }))
+}
+
+/// Sube los datos (crea la fila la primera vez) y devuelve la fecha que les ha puesto el servidor.
+pub async fn push(session: &Session, ajustes: &Value, rutas: &Value) -> Result<String, Error> {
+    let body = json!({ "tutor_id": session.user_id, "ajustes": ajustes, "rutas": rutas });
+    let (status, value) = request(
+        "POST",
+        "/rest/v1/personas?on_conflict=tutor_id",
+        Some(&session.access_token),
+        Some(body),
+        Some("resolution=merge-duplicates,return=representation"),
+    )
+    .await?;
+    if status == 401 {
+        return Err(Error::Auth);
+    }
+    if !(200..300).contains(&status) {
+        return Err(Error::Server("No se pudieron guardar los datos en la nube.".into()));
+    }
+    value
+        .as_array()
+        .and_then(|rows| rows.first())
+        .and_then(|row| row["updated_at"].as_str())
+        .map(str::to_string)
+        .ok_or_else(|| Error::Server("Respuesta inesperada del servidor.".into()))
+}
+
+/// Borra la cuenta y todos sus datos en la nube.
+pub async fn delete_account(session: &Session) -> Result<(), Error> {
+    let (status, _) = request("POST", "/rest/v1/rpc/borrar_mi_cuenta", Some(&session.access_token), Some(json!({})), None).await?;
+    if (200..300).contains(&status) {
+        clear_session();
+        Ok(())
+    } else if status == 401 {
+        Err(Error::Auth)
+    } else {
+        Err(Error::Server("No se pudo borrar la cuenta. Inténtalo de nuevo.".into()))
+    }
+}
