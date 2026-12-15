@@ -121,6 +121,9 @@ pub fn App() -> impl IntoView {
         if cloud.username.get().is_none() {
             return view! { <LoginScreen /> }.into_any();
         }
+        if cloud.tutor.get() {
+            return view! { <crate::tutor_home::TutorHome /> }.into_any();
+        }
         match screen.get() {
         Screen::Tutor => view! {
             <Show when=move || storage_full.get()>
@@ -360,7 +363,7 @@ fn LoginScreen() -> impl IntoView {
             <div>
                 <h1 class="text-[2rem] leading-tight font-bold">"MiFarmacia"</h1>
                 <p class="mt-1.5 text-base text-[#3D4D43]">
-                    "Entra con la cuenta del tutor. Solo hace falta la primera vez: después la app se abre sin pedirlo y funciona sin cobertura."
+                    "Entra con tu cuenta. Solo hace falta la primera vez: después la app se abre sin pedirlo y funciona sin cobertura."
                 </p>
             </div>
             <AuthForm />

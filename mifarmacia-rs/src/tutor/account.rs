@@ -19,6 +19,7 @@ pub fn AuthForm() -> impl IntoView {
     let password = RwSignal::new(String::new());
     let repeat = RwSignal::new(String::new());
     let creating = RwSignal::new(false);
+    let tutor_account = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let message = RwSignal::new(String::new());
 
@@ -27,6 +28,7 @@ pub fn AuthForm() -> impl IntoView {
         let name = username.get_untracked().trim().to_lowercase();
         let pass = password.get_untracked();
         let signing_up = creating.get_untracked();
+        let as_tutor = tutor_account.get_untracked();
         if !cloud::valid_username(&name) {
             message.set("El usuario debe tener de 3 a 30 caracteres: letras minúsculas sin tildes, números, punto, guion o guion bajo.".into());
             return;
@@ -48,12 +50,12 @@ pub fn AuthForm() -> impl IntoView {
         busy.set(true);
         message.set(String::new());
         spawn_local(async move {
-            let result = if signing_up { cloud::sign_up(&name, &pass).await } else { cloud::sign_in(&name, &pass).await };
+            let result = if signing_up { cloud::sign_up(&name, &pass, as_tutor).await } else { cloud::sign_in(&name, &pass).await };
             match result {
                 Ok(session) => {
                     password.set(String::new());
                     repeat.set(String::new());
-                    cloud.signed_in(cloud::username_of(&session));
+                    cloud.signed_in(cloud::username_of(&session), session.is_tutor());
                 }
                 Err(error) => message.set(error.message()),
             }
@@ -81,6 +83,17 @@ pub fn AuthForm() -> impl IntoView {
                             on:input=move |e| password.set(event_target_value(&e)) />
                     </label>
                     <Show when=move || creating.get()>
+                        <fieldset class="grid gap-2 rounded-xl border border-[#DEE5DF] p-3">
+                            <legend class="px-1 text-sm font-bold">"Tipo de cuenta"</legend>
+                            <label class="flex items-start gap-2 text-sm">
+                                <input type="radio" name="kind" class="mt-1 size-5 shrink-0" prop:checked=move || !tutor_account.get() on:change=move |_| tutor_account.set(false) />
+                                <span><strong>"Paciente"</strong>" · la cuenta de la persona que usa la app. Créala en su móvil."</span>
+                            </label>
+                            <label class="flex items-start gap-2 text-sm">
+                                <input type="radio" name="kind" class="mt-1 size-5 shrink-0" prop:checked=move || tutor_account.get() on:change=move |_| tutor_account.set(true) />
+                                <span><strong>"Tutor"</strong>" · para gestionar a varios pacientes desde tu móvil."</span>
+                            </label>
+                        </fieldset>
                         <label class=LABEL>
                             "Repite la contraseña"
                             <input class=FIELD type="password" name="repeat" autocomplete="new-password" required

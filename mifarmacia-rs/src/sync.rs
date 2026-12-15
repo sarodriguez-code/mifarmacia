@@ -33,6 +33,8 @@ pub enum Status {
 pub struct Cloud {
     /// Nombre de usuario con la sesión iniciada.
     pub username: RwSignal<Option<String>>,
+    /// La cuenta es de tutor: no tiene ficha propia y no sincroniza los datos de este móvil.
+    pub tutor: RwSignal<bool>,
     pub status: RwSignal<Status>,
     settings: RwSignal<Settings>,
     routes: RwSignal<Routes>,
@@ -74,6 +76,7 @@ impl Cloud {
     pub fn new(settings: RwSignal<Settings>, routes: RwSignal<Routes>) -> Self {
         let cloud = Self {
             username: RwSignal::new(cloud::stored_session().map(|s| cloud::username_of(&s))),
+            tutor: RwSignal::new(cloud::stored_session().map(|s| s.is_tutor()).unwrap_or(false)),
             status: RwSignal::new(Status::Idle),
             settings,
             routes,
@@ -84,7 +87,7 @@ impl Cloud {
         Effect::new(move |previous: Option<()>| {
             settings.track();
             routes.track();
-            if previous.is_none() || cloud.username.get_untracked().is_none() {
+            if previous.is_none() || cloud.username.get_untracked().is_none() || cloud.tutor.get_untracked() {
                 return;
             }
             let generation = cloud.generation.get_value() + 1;
@@ -101,12 +104,12 @@ impl Cloud {
 
         // Al volver la cobertura se suben los cambios pendientes.
         window_event_listener_untyped("online", move |_| {
-            if cloud.username.get_untracked().is_some() {
+            if cloud.username.get_untracked().is_some() && !cloud.tutor.get_untracked() {
                 cloud.sync();
             }
         });
 
-        if cloud.username.get_untracked().is_some() {
+        if cloud.username.get_untracked().is_some() && !cloud.tutor.get_untracked() {
             cloud.sync();
         }
         cloud
@@ -143,6 +146,7 @@ impl Cloud {
             Ok(status) => self.status.set(status),
             Err(Error::Auth) => {
                 self.username.set(None);
+                self.tutor.set(false);
                 forget_markers();
                 self.status.set(Status::Failed(Error::Auth.message()));
             }
@@ -237,10 +241,13 @@ impl Cloud {
     }
 
     /// Llamar justo después de iniciar sesión.
-    pub fn signed_in(self, username: String) {
+    pub fn signed_in(self, username: String, tutor: bool) {
         forget_markers();
+        self.tutor.set(tutor);
         self.username.set(Some(username));
-        self.sync();
+        if !tutor {
+            self.sync();
+        }
     }
 
     pub fn sign_out(self) {
@@ -248,6 +255,7 @@ impl Cloud {
             cloud::sign_out().await;
             forget_markers();
             self.username.set(None);
+            self.tutor.set(false);
             self.status.set(Status::Idle);
         });
     }
@@ -262,6 +270,7 @@ impl Cloud {
             if result.is_ok() {
                 forget_markers();
                 self.username.set(None);
+                self.tutor.set(false);
                 self.status.set(Status::Idle);
             }
             on_done(result);

@@ -11,6 +11,7 @@ mod sos;
 mod storage;
 mod sync;
 mod tutor;
+mod tutor_home;
 mod ui;
 
 fn main() {

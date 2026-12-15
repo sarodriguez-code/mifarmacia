@@ -39,6 +39,19 @@ pub struct Session {
     pub expires_at: f64,
     pub user_id: String,
     pub email: String,
+    /// "paciente" o "tutor". Las sesiones guardadas antes de existir esta distinción eran de paciente.
+    #[serde(default = "default_kind")]
+    pub kind: String,
+}
+
+fn default_kind() -> String {
+    "paciente".into()
+}
+
+impl Session {
+    pub fn is_tutor(&self) -> bool {
+        self.kind == "tutor"
+    }
 }
 
 /// Lo que hay guardado en la nube para este tutor.
@@ -115,6 +128,10 @@ fn session_from(value: &Value) -> Option<Session> {
         expires_at: now_secs() + value["expires_in"].as_f64().unwrap_or(3600.0),
         user_id: value["user"]["id"].as_str()?.to_string(),
         email: value["user"]["email"].as_str().unwrap_or_default().to_string(),
+        kind: match value["user"]["user_metadata"]["tipo"].as_str() {
+            Some("tutor") => "tutor".into(),
+            _ => default_kind(),
+        },
     })
 }
 
@@ -143,8 +160,9 @@ fn auth_error(status: u16, value: &Value) -> Error {
 }
 
 /// Crea una cuenta nueva y deja la sesión iniciada.
-pub async fn sign_up(username: &str, password: &str) -> Result<Session, Error> {
-    let body = json!({ "email": email_of(username), "password": password });
+pub async fn sign_up(username: &str, password: &str, tutor: bool) -> Result<Session, Error> {
+    let kind = if tutor { "tutor" } else { "paciente" };
+    let body = json!({ "email": email_of(username), "password": password, "data": { "tipo": kind } });
     let (status, value) = request("POST", "/auth/v1/signup", None, Some(body), None).await?;
     if !(200..300).contains(&status) {
         return Err(auth_error(status, &value));
@@ -196,8 +214,8 @@ pub async fn sign_out() {
 }
 
 pub async fn pull(session: &Session) -> Result<Option<Remote>, Error> {
-    let path = "/rest/v1/personas?select=ajustes,rutas,updated_at&limit=1";
-    let (status, value) = request("GET", path, Some(&session.access_token), None, None).await?;
+    let path = format!("/rest/v1/personas?select=ajustes,rutas,updated_at&usuario_id=eq.{}&limit=1", session.user_id);
+    let (status, value) = request("GET", &path, Some(&session.access_token), None, None).await?;
     if status == 401 {
         return Err(Error::Auth);
     }
@@ -213,10 +231,10 @@ pub async fn pull(session: &Session) -> Result<Option<Remote>, Error> {
 
 /// Sube los datos (crea la fila la primera vez) y devuelve la fecha que les ha puesto el servidor.
 pub async fn push(session: &Session, ajustes: &Value, rutas: &Value) -> Result<String, Error> {
-    let body = json!({ "tutor_id": session.user_id, "ajustes": ajustes, "rutas": rutas });
+    let body = json!({ "usuario_id": session.user_id, "ajustes": ajustes, "rutas": rutas });
     let (status, value) = request(
         "POST",
-        "/rest/v1/personas?on_conflict=tutor_id",
+        "/rest/v1/personas?on_conflict=usuario_id",
         Some(&session.access_token),
         Some(body),
         Some("resolution=merge-duplicates,return=representation"),
