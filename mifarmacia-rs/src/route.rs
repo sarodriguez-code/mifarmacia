@@ -2,6 +2,7 @@ use leptos::html;
 use leptos::prelude::*;
 
 use crate::app::{ActionId, Pictogram};
+use crate::photos;
 use crate::model::{example_steps, Direction, Reading, RouteStep};
 use crate::ui::{focus_ref, scroll_top, BackIcon, FOCUS_RING};
 
@@ -104,12 +105,13 @@ pub fn GuidedRoute(
                     Some(step) => {
                         let image = step.image.clone();
                         let image_for_check = step.image.clone();
+                        let url = photos::display_signal(step.image.clone());
                         let landmark = step.landmark.clone();
                         let direction = step.direction;
                         view! {
                             <div class="h-[clamp(200px,calc(var(--route-height)*0.57),490px)] shrink-0 overflow-hidden rounded-[30px] bg-[#E8F5E9]">
                                 {move || {
-                                    if failed_images.with(|f| f.contains(&image_for_check)) {
+                                    if failed_images.with(|f| f.contains(&image_for_check)) || url.get() == Some(None) {
                                         view! {
                                             <div class="grid h-full place-content-center gap-2 px-6 text-center text-[1.125rem] text-[#71be52]">
                                                 <p class="font-semibold">"No se pudo cargar la foto."</p>
@@ -117,11 +119,11 @@ pub fn GuidedRoute(
                                             </div>
                                         }
                                         .into_any()
-                                    } else {
+                                    } else if let Some(Some(shown)) = url.get() {
                                         let on_failure = image.clone();
                                         view! {
                                             <img
-                                                src=image.clone()
+                                                src=shown
                                                 alt=landmark.clone()
                                                 class="size-full object-cover"
                                                 style=format!("object-position: {} center", step.position)
@@ -129,6 +131,8 @@ pub fn GuidedRoute(
                                             />
                                         }
                                         .into_any()
+                                    } else {
+                                        view! { <div aria-hidden="true" class="size-full" /> }.into_any()
                                     }
                                 }}
                             </div>

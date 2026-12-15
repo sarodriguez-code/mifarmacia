@@ -101,6 +101,9 @@ pub fn App() -> impl IntoView {
 
     let settings = persistent("mifarmacia:settings", Settings::default());
     let routes = persistent("mifarmacia:routes", Routes::default());
+    // Las fotos viven en IndexedDB; se migran las antiguas y se pide no perder los datos por falta de espacio.
+    crate::photos::request_persistence();
+    leptos::task::spawn_local(crate::photos::migrate_and_clean(routes));
     let screen = RwSignal::new(Screen::Home);
     let active_route = RwSignal::new(RouteKey::Out);
     let return_focus = StoredValue::new(None::<ReturnFocus>);

@@ -21,7 +21,8 @@ features = [
   "CanvasRenderingContext2d", "Storage", "Navigator", "MediaDevices", "MediaStream",
   "MediaStreamTrack", "MediaStreamConstraints", "FileReader", "File", "FileList", "Blob",
   "FormData", "PointerEvent", "KeyboardEvent", "Event", "EventTarget", "Performance",
-  "Location", "MediaQueryList", "FocusOptions", "DomRect", "ServiceWorkerContainer", "ProgressEvent",
+  "Location", "MediaQueryList", "IdbFactory", "IdbDatabase", "IdbOpenDbRequest",
+  "IdbRequest", "IdbObjectStore", "IdbTransaction", "IdbTransactionMode", "Response", "Url", "FocusOptions", "DomRect", "ServiceWorkerContainer", "ProgressEvent",
 ]
 
 [profile.release]

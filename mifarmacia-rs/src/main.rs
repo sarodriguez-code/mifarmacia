@@ -3,6 +3,7 @@ use leptos::prelude::*;
 mod app;
 mod install;
 mod model;
+mod photos;
 mod route;
 mod sos;
 mod storage;

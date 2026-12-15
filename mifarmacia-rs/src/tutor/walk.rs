@@ -14,6 +14,7 @@ use web_sys::{
 
 use super::forms::{SaveBack, CARD, FIELD, FOCUS, PRIMARY, SECONDARY};
 use super::{Glyph, Icon};
+use crate::photos;
 use crate::model::{example_steps, Direction, RouteKey, RouteStep};
 use crate::route::DirectionArrow;
 
@@ -57,26 +58,25 @@ async fn request_stream() -> Result<MediaStream, JsValue> {
 #[component]
 fn Photo(#[prop(into)] src: String, class: &'static str, position: String) -> impl IntoView {
     let failed = RwSignal::new(false);
-    move || {
-        if failed.get() {
-            view! {
-                <span role="img" aria-label="Foto no disponible" class=format!("{class} grid place-items-center bg-[#E8F5E9] text-[#71be52]")>
-                    <Icon name=Glyph::Camera />
-                </span>
-            }
-            .into_any()
-        } else {
-            view! {
-                <img
-                    src=src.clone()
-                    alt=""
-                    class=format!("{class} object-cover")
-                    style=format!("object-position: {position} center")
-                    on:error=move |_| failed.set(true)
-                />
-            }
-            .into_any()
+    let url = photos::display_signal(src);
+    move || match (failed.get(), url.get()) {
+        (true, _) | (_, Some(None)) => view! {
+            <span role="img" aria-label="Foto no disponible" class=format!("{class} grid place-items-center bg-[#E8F5E9] text-[#71be52]")>
+                <Icon name=Glyph::Camera />
+            </span>
         }
+        .into_any(),
+        (_, None) => view! { <span aria-hidden="true" class=format!("{class} bg-[#E8F5E9]") /> }.into_any(),
+        (_, Some(Some(shown))) => view! {
+            <img
+                src=shown
+                alt=""
+                class=format!("{class} object-cover")
+                style=format!("object-position: {position} center")
+                on:error=move |_| failed.set(true)
+            />
+        }
+        .into_any(),
     }
 }
 
@@ -283,17 +283,30 @@ pub fn WalkRoute(
             notice.set("Añade una foto antes de guardar el hito.".into());
             return;
         }
-        let updated = RouteStep { landmark, instruction, ..current.step };
-        steps.update(|list| match current.index {
-            None => list.push(updated),
-            Some(i) => {
-                if let Some(slot) = list.get_mut(i) {
-                    *slot = updated;
+        let index = current.index;
+        let step = RouteStep { landmark, instruction, ..current.step };
+        spawn_local(async move {
+            let mut updated = step;
+            // La foto recién hecha pasa a IndexedDB; si no se puede, se queda en el propio hito.
+            if updated.image.starts_with("data:") {
+                if let Ok(saved) = photos::save_data_url(&updated.image).await {
+                    updated.image = saved;
                 }
             }
+            if !is_mounted() {
+                return;
+            }
+            steps.update(|list| match index {
+                None => list.push(updated),
+                Some(i) => {
+                    if let Some(slot) = list.get_mut(i) {
+                        *slot = updated;
+                    }
+                }
+            });
+            close_draft();
+            notice.set("Hito listo. Guarda la ruta para aplicar el cambio.".into());
         });
-        close_draft();
-        notice.set("Hito listo. Guarda la ruta para aplicar el cambio.".into());
     };
 
     view! {
