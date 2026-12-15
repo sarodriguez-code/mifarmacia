@@ -11,6 +11,7 @@ use crate::model::{RouteKey, Routes, Settings};
 use crate::sync::Cloud;
 use crate::ui::{focus_el, scroll_top, BackIcon};
 use forms::{Pharmacies, SaveBack, SettingsForm, TutorTitle, CARD, FOCUS, PRIMARY};
+pub use account::AuthForm;
 use account::Account;
 use walk::WalkRoute;
 

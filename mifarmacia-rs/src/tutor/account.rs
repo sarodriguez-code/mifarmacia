@@ -11,8 +11,9 @@ use crate::sync::{Cloud, Status};
 const DANGER: &str = "inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[14px] border border-[#B71C1C] bg-white px-3 py-2 text-center text-[0.9375rem] font-semibold text-[#B71C1C] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#0D47A1]";
 const LABEL: &str = "block text-sm font-bold";
 
+/// Formulario para entrar o crear una cuenta. Se usa en la pantalla de inicio y en la cuenta del tutor.
 #[component]
-pub fn Account(on_back: Callback<()>) -> impl IntoView {
+pub fn AuthForm() -> impl IntoView {
     let cloud = expect_context::<Cloud>();
     let username = RwSignal::new(String::new());
     let password = RwSignal::new(String::new());
@@ -20,7 +21,6 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
     let creating = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let message = RwSignal::new(String::new());
-    let confirm_delete = RwSignal::new(false);
 
     let submit = move |event: SubmitEvent| {
         event.prevent_default();
@@ -61,35 +61,10 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
         });
     };
 
-    let delete = move |_| {
-        if !confirm_delete.get_untracked() {
-            confirm_delete.set(true);
-            return;
-        }
-        busy.set(true);
-        cloud.delete_account(move |result| {
-            busy.set(false);
-            confirm_delete.set(false);
-            message.set(match result {
-                Ok(()) => "Cuenta borrada. Los datos de la nube se han eliminado; los de este dispositivo siguen aquí.".into(),
-                Err(error) => error.message(),
-            });
-        });
-    };
-
     view! {
-        <TutorTitle title="Cuenta y copia en la nube" sub="Guarda los ajustes y las rutas para no perderlos si cambias de móvil." />
-
-        <p class="mb-3 rounded-xl bg-[#E3F2FD] px-3 py-2.5 text-sm text-[#0D47A1]">
-            "Las fotos de los hitos no se suben: se quedan solo en este dispositivo. El PIN tampoco."
-        </p>
-
         <Show when=move || !message.with(String::is_empty)>
-            <p role="status" class="mb-3 rounded-xl bg-[#E8F5E9] px-3 py-2 text-sm font-semibold text-[#124416]">{move || message.get()}</p>
+            <p role="alert" class="mb-3 rounded-xl bg-[#FFEBEE] px-3 py-2 text-sm font-semibold text-[#B71C1C]">{move || message.get()}</p>
         </Show>
-
-        {move || match cloud.username.get() {
-            None => view! {
                 <form on:submit=submit class=format!("{CARD} grid gap-3 p-4")>
                     <h2 class="text-lg font-bold">{move || if creating.get() { "Crear cuenta" } else { "Entrar" }}</h2>
                     <label class=LABEL>
@@ -124,8 +99,45 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
                         {move || if creating.get() { "Ya tengo cuenta" } else { "No tengo cuenta: crear una" }}
                     </button>
                 </form>
-            }
-            .into_any(),
+    }
+}
+
+#[component]
+pub fn Account(on_back: Callback<()>) -> impl IntoView {
+    let cloud = expect_context::<Cloud>();
+    let busy = RwSignal::new(false);
+    let message = RwSignal::new(String::new());
+    let confirm_delete = RwSignal::new(false);
+
+    let delete = move |_| {
+        if !confirm_delete.get_untracked() {
+            confirm_delete.set(true);
+            return;
+        }
+        busy.set(true);
+        cloud.delete_account(move |result| {
+            busy.set(false);
+            confirm_delete.set(false);
+            message.set(match result {
+                Ok(()) => "Cuenta borrada. Los datos de la nube se han eliminado; los de este dispositivo siguen aquí.".into(),
+                Err(error) => error.message(),
+            });
+        });
+    };
+
+    view! {
+        <TutorTitle title="Cuenta y copia en la nube" sub="Guarda los ajustes y las rutas para no perderlos si cambias de móvil." />
+
+        <p class="mb-3 rounded-xl bg-[#E3F2FD] px-3 py-2.5 text-sm text-[#0D47A1]">
+            "Las fotos de los hitos no se suben: se quedan solo en este dispositivo. El PIN tampoco."
+        </p>
+
+        <Show when=move || !message.with(String::is_empty)>
+            <p role="status" class="mb-3 rounded-xl bg-[#E8F5E9] px-3 py-2 text-sm font-semibold text-[#124416]">{move || message.get()}</p>
+        </Show>
+
+        {move || match cloud.username.get() {
+            None => view! { <AuthForm /> }.into_any(),
             Some(address) => view! {
                 <section class=format!("{CARD} grid gap-3 p-4")>
                     <p class="text-sm">"Sesión iniciada como " <strong class="break-all">{address}</strong></p>

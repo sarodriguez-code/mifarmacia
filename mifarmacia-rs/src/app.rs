@@ -5,7 +5,7 @@ use crate::model::{Reading, RouteKey, Routes, Settings, TextSize};
 use crate::route::GuidedRoute;
 use crate::sos::SosFlow;
 use crate::storage::{persistent, StorageFull};
-use crate::tutor::TutorMode;
+use crate::tutor::{AuthForm, TutorMode};
 use crate::ui::{focus_el, scroll_top, FOCUS_RING};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -101,7 +101,8 @@ pub fn App() -> impl IntoView {
 
     let settings = persistent("mifarmacia:settings", Settings::default());
     let routes = persistent("mifarmacia:routes", Routes::default());
-    provide_context(crate::sync::Cloud::new(settings, routes));
+    let cloud = crate::sync::Cloud::new(settings, routes);
+    provide_context(cloud);
     // Las fotos viven en IndexedDB; se migran las antiguas y se pide no perder los datos por falta de espacio.
     crate::photos::request_persistence();
     leptos::task::spawn_local(crate::photos::migrate_and_clean(routes));
@@ -114,7 +115,13 @@ pub fn App() -> impl IntoView {
         screen.set(Screen::Home);
     };
 
-    move || match screen.get() {
+    move || {
+        // Sin sesión iniciada solo se ve la pantalla de entrada. Una vez dentro, la sesión se
+        // conserva y la app funciona sin conexión.
+        if cloud.username.get().is_none() {
+            return view! { <LoginScreen /> }.into_any();
+        }
+        match screen.get() {
         Screen::Tutor => view! {
             <Show when=move || storage_full.get()>
                 <p role="alert" class="fixed inset-x-3 top-3 z-50 rounded-2xl bg-[#B71C1C] px-4 py-3 text-base font-semibold text-white">
@@ -176,6 +183,7 @@ pub fn App() -> impl IntoView {
                 />
             }
             .into_any()
+        }
         }
     }
 }
@@ -339,6 +347,23 @@ fn Home(
                     "Volver al inicio"
                 </button>
             </dialog>
+        </main>
+    }
+}
+
+/// Primera pantalla: el tutor entra o crea su cuenta una sola vez; después la sesión se conserva.
+#[component]
+fn LoginScreen() -> impl IntoView {
+    view! {
+        <main class="mx-auto flex min-h-dvh w-full max-w-[460px] flex-col gap-5 bg-[#F5F5F7] px-5 py-8 text-[#121212]">
+            <img src="/icon-192.png" alt="" class="size-20 rounded-3xl" />
+            <div>
+                <h1 class="text-[2rem] leading-tight font-bold">"MiFarmacia"</h1>
+                <p class="mt-1.5 text-base text-[#3D4D43]">
+                    "Entra con la cuenta del tutor. Solo hace falta la primera vez: después la app se abre sin pedirlo y funciona sin cobertura."
+                </p>
+            </div>
+            <AuthForm />
         </main>
     }
 }
