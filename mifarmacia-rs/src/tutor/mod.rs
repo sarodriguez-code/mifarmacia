@@ -230,7 +230,7 @@ fn SettingsMenu(settings: Settings, notice: String, on_page: Callback<Page>) -> 
             "Cuenta y copia en la nube",
             Glyph::Cloud,
             use_context::<Cloud>()
-                .and_then(|cloud| cloud.email.get_untracked())
+                .and_then(|cloud| cloud.username.get_untracked())
                 .unwrap_or_else(|| "Sin cuenta · opcional".into()),
         ),
     ];

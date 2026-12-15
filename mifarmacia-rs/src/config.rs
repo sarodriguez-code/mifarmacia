@@ -6,3 +6,6 @@
 
 pub const SUPABASE_URL: &str = "https://yfpgsjsjpybajmwuptjw.supabase.co";
 pub const SUPABASE_KEY: &str = "sb_publishable_djK20SwJaxYHSbvvoxaXxQ_X086K9wV";
+
+/// Dominio interno con el que se forma el correo de cada usuario. No recibe correo: no se envía ninguno.
+pub const USER_DOMAIN: &str = "usuarios.mifarmacia.app";

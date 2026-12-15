@@ -14,51 +14,46 @@ const LABEL: &str = "block text-sm font-bold";
 #[component]
 pub fn Account(on_back: Callback<()>) -> impl IntoView {
     let cloud = expect_context::<Cloud>();
-    let email = RwSignal::new(String::new());
-    let code = RwSignal::new(String::new());
-    let sent = RwSignal::new(false);
+    let username = RwSignal::new(String::new());
+    let password = RwSignal::new(String::new());
+    let repeat = RwSignal::new(String::new());
+    let creating = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let message = RwSignal::new(String::new());
     let confirm_delete = RwSignal::new(false);
 
-    let send_code = move |event: SubmitEvent| {
+    let submit = move |event: SubmitEvent| {
         event.prevent_default();
-        let address = email.get_untracked().trim().to_lowercase();
-        if !address.contains('@') || address.len() < 5 {
-            message.set("Escribe un correo válido.".into());
+        let name = username.get_untracked().trim().to_lowercase();
+        let pass = password.get_untracked();
+        let signing_up = creating.get_untracked();
+        if !cloud::valid_username(&name) {
+            message.set("El usuario debe tener de 3 a 30 caracteres: letras minúsculas sin tildes, números, punto, guion o guion bajo.".into());
             return;
         }
-        email.set(address.clone());
-        busy.set(true);
-        message.set(String::new());
-        spawn_local(async move {
-            match cloud::send_code(&address).await {
-                Ok(()) => {
-                    sent.set(true);
-                    message.set("Te hemos enviado un código al correo. Puede tardar un minuto; mira también en spam.".into());
-                }
-                Err(error) => message.set(error.message()),
+        if signing_up {
+            if pass.chars().count() < 8 {
+                message.set("La contraseña debe tener al menos 8 caracteres.".into());
+                return;
             }
-            busy.set(false);
-        });
-    };
-
-    let verify = move |event: SubmitEvent| {
-        event.prevent_default();
-        let digits: String = code.get_untracked().chars().filter(char::is_ascii_digit).collect();
-        if digits.len() < 6 {
-            message.set("Escribe el código completo que llegó al correo.".into());
+            if pass != repeat.get_untracked() {
+                message.set("Las dos contraseñas no coinciden.".into());
+                return;
+            }
+        } else if pass.is_empty() {
+            message.set("Escribe la contraseña.".into());
             return;
         }
-        let address = email.get_untracked();
+        username.set(name.clone());
         busy.set(true);
         message.set(String::new());
         spawn_local(async move {
-            match cloud::verify_code(&address, &digits).await {
+            let result = if signing_up { cloud::sign_up(&name, &pass).await } else { cloud::sign_in(&name, &pass).await };
+            match result {
                 Ok(session) => {
-                    code.set(String::new());
-                    sent.set(false);
-                    cloud.signed_in(session.email);
+                    password.set(String::new());
+                    repeat.set(String::new());
+                    cloud.signed_in(cloud::username_of(&session));
                 }
                 Err(error) => message.set(error.message()),
             }
@@ -93,32 +88,40 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
             <p role="status" class="mb-3 rounded-xl bg-[#E8F5E9] px-3 py-2 text-sm font-semibold text-[#124416]">{move || message.get()}</p>
         </Show>
 
-        {move || match cloud.email.get() {
-            None if !sent.get() => view! {
-                <form on:submit=send_code class=format!("{CARD} grid gap-3 p-4")>
-                    <label class=LABEL>
-                        "Correo del tutor"
-                        <input class=FIELD type="email" name="email" autocomplete="email" inputmode="email" required
-                            prop:value=move || email.get()
-                            on:input=move |e| email.set(event_target_value(&e)) />
-                    </label>
-                    <button type="submit" class=PRIMARY disabled=move || busy.get()>"Enviar código"</button>
-                    <p class="text-sm text-[#3D4D43]">"Si no tienes cuenta, se crea al entrar con el código. No hay contraseña."</p>
-                </form>
-            }
-            .into_any(),
+        {move || match cloud.username.get() {
             None => view! {
-                <form on:submit=verify class=format!("{CARD} grid gap-3 p-4")>
-                    <p class="text-sm">"Código enviado a " <strong>{move || email.get()}</strong></p>
+                <form on:submit=submit class=format!("{CARD} grid gap-3 p-4")>
+                    <h2 class="text-lg font-bold">{move || if creating.get() { "Crear cuenta" } else { "Entrar" }}</h2>
                     <label class=LABEL>
-                        "Código de acceso"
-                        <input class=FIELD type="text" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required
-                            prop:value=move || code.get()
-                            on:input=move |e| code.set(event_target_value(&e)) />
+                        "Usuario"
+                        <input class=FIELD type="text" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" maxlength="30" required
+                            prop:value=move || username.get()
+                            on:input=move |e| username.set(event_target_value(&e)) />
                     </label>
-                    <button type="submit" class=PRIMARY disabled=move || busy.get()>"Entrar"</button>
-                    <button type="button" class=SECONDARY on:click=move |_| { sent.set(false); code.set(String::new()); message.set(String::new()); }>
-                        "Cambiar correo o pedir otro código"
+                    <label class=LABEL>
+                        "Contraseña"
+                        <input class=FIELD type="password" name="password" required
+                            autocomplete=move || if creating.get() { "new-password" } else { "current-password" }
+                            prop:value=move || password.get()
+                            on:input=move |e| password.set(event_target_value(&e)) />
+                    </label>
+                    <Show when=move || creating.get()>
+                        <label class=LABEL>
+                            "Repite la contraseña"
+                            <input class=FIELD type="password" name="repeat" autocomplete="new-password" required
+                                prop:value=move || repeat.get()
+                                on:input=move |e| repeat.set(event_target_value(&e)) />
+                        </label>
+                        <p class="rounded-xl bg-[#FFF3E0] px-3 py-2 text-sm">
+                            <strong>"Apúntala en un sitio seguro."</strong>
+                            " No hay correo, así que si se olvida la contraseña no se puede recuperar la cuenta."
+                        </p>
+                    </Show>
+                    <button type="submit" class=PRIMARY disabled=move || busy.get()>
+                        {move || if creating.get() { "Crear cuenta" } else { "Entrar" }}
+                    </button>
+                    <button type="button" class=SECONDARY on:click=move |_| { creating.update(|c| *c = !*c); message.set(String::new()); }>
+                        {move || if creating.get() { "Ya tengo cuenta" } else { "No tengo cuenta: crear una" }}
                     </button>
                 </form>
             }

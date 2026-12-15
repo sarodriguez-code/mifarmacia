@@ -31,8 +31,8 @@ pub enum Status {
 
 #[derive(Clone, Copy)]
 pub struct Cloud {
-    /// Correo de la cuenta con la sesión iniciada.
-    pub email: RwSignal<Option<String>>,
+    /// Nombre de usuario con la sesión iniciada.
+    pub username: RwSignal<Option<String>>,
     pub status: RwSignal<Status>,
     settings: RwSignal<Settings>,
     routes: RwSignal<Routes>,
@@ -73,7 +73,7 @@ fn digest(ajustes: &Value, rutas: &Value) -> String {
 impl Cloud {
     pub fn new(settings: RwSignal<Settings>, routes: RwSignal<Routes>) -> Self {
         let cloud = Self {
-            email: RwSignal::new(cloud::stored_session().map(|s| s.email)),
+            username: RwSignal::new(cloud::stored_session().map(|s| cloud::username_of(&s))),
             status: RwSignal::new(Status::Idle),
             settings,
             routes,
@@ -84,7 +84,7 @@ impl Cloud {
         Effect::new(move |previous: Option<()>| {
             settings.track();
             routes.track();
-            if previous.is_none() || cloud.email.get_untracked().is_none() {
+            if previous.is_none() || cloud.username.get_untracked().is_none() {
                 return;
             }
             let generation = cloud.generation.get_value() + 1;
@@ -101,12 +101,12 @@ impl Cloud {
 
         // Al volver la cobertura se suben los cambios pendientes.
         window_event_listener_untyped("online", move |_| {
-            if cloud.email.get_untracked().is_some() {
+            if cloud.username.get_untracked().is_some() {
                 cloud.sync();
             }
         });
 
-        if cloud.email.get_untracked().is_some() {
+        if cloud.username.get_untracked().is_some() {
             cloud.sync();
         }
         cloud
@@ -142,7 +142,7 @@ impl Cloud {
         match result {
             Ok(status) => self.status.set(status),
             Err(Error::Auth) => {
-                self.email.set(None);
+                self.username.set(None);
                 forget_markers();
                 self.status.set(Status::Failed(Error::Auth.message()));
             }
@@ -237,9 +237,9 @@ impl Cloud {
     }
 
     /// Llamar justo después de iniciar sesión.
-    pub fn signed_in(self, email: String) {
+    pub fn signed_in(self, username: String) {
         forget_markers();
-        self.email.set(Some(email));
+        self.username.set(Some(username));
         self.sync();
     }
 
@@ -247,7 +247,7 @@ impl Cloud {
         spawn_local(async move {
             cloud::sign_out().await;
             forget_markers();
-            self.email.set(None);
+            self.username.set(None);
             self.status.set(Status::Idle);
         });
     }
@@ -261,7 +261,7 @@ impl Cloud {
             .await;
             if result.is_ok() {
                 forget_markers();
-                self.email.set(None);
+                self.username.set(None);
                 self.status.set(Status::Idle);
             }
             on_done(result);

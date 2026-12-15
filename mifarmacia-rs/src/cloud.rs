@@ -1,4 +1,4 @@
-//! Cliente mínimo de Supabase (inicio de sesión con código y tabla `personas`) sobre `fetch`.
+//! Cliente mínimo de Supabase (usuario y contraseña, y tabla `personas`) sobre `fetch`.
 
 use leptos::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -7,7 +7,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Headers, RequestInit, Response};
 
-use crate::config::{SUPABASE_KEY, SUPABASE_URL};
+use crate::config::{SUPABASE_KEY, SUPABASE_URL, USER_DOMAIN};
 
 const SESSION_KEY: &str = "mifarmacia:session";
 
@@ -25,7 +25,7 @@ impl Error {
     pub fn message(&self) -> String {
         match self {
             Error::Offline => "No hay conexión. Se guardará en este dispositivo y se subirá cuando vuelva la cobertura.".into(),
-            Error::Auth => "La sesión ha caducado. Vuelve a entrar con un código.".into(),
+            Error::Auth => "La sesión ha caducado. Vuelve a entrar con tu usuario y contraseña.".into(),
             Error::Server(text) => text.clone(),
         }
     }
@@ -103,15 +103,9 @@ async fn request(method: &str, path: &str, token: Option<&str>, body: Option<Val
     Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
 }
 
-fn server_message(status: u16, value: &Value, fallback: &str) -> Error {
-    if status == 429 {
-        return Error::Server("Demasiados intentos seguidos. Espera unos minutos y vuelve a probar.".into());
-    }
-    let detail = ["error_code", "code", "msg", "message"].iter().find_map(|k| value[*k].as_str()).unwrap_or("");
-    if detail.contains("rate_limit") {
-        return Error::Server("Se han pedido demasiados códigos. Espera unos minutos y vuelve a probar.".into());
-    }
-    Error::Server(fallback.into())
+/// Nombre de usuario de una sesión (la parte anterior a la arroba del correo interno).
+pub fn username_of(session: &Session) -> String {
+    session.email.split('@').next().unwrap_or_default().to_string()
 }
 
 fn session_from(value: &Value) -> Option<Session> {
@@ -124,26 +118,49 @@ fn session_from(value: &Value) -> Option<Session> {
     })
 }
 
-/// Pide que se envíe un código de un solo uso al correo. Si el correo no existe, se crea la cuenta.
-pub async fn send_code(email: &str) -> Result<(), Error> {
-    let (status, value) = request("POST", "/auth/v1/otp", None, Some(json!({ "email": email, "create_user": true })), None).await?;
-    if (200..300).contains(&status) {
-        Ok(())
-    } else {
-        Err(server_message(status, &value, "No se pudo enviar el código. Revisa el correo e inténtalo de nuevo."))
-    }
+/// Un usuario vale con 3 a 30 letras minúsculas, números, punto, guion o guion bajo.
+pub fn valid_username(name: &str) -> bool {
+    (3..=30).contains(&name.len()) && name.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || matches!(c, '.' | '_' | '-'))
 }
 
-/// Comprueba el código recibido y guarda la sesión.
-pub async fn verify_code(email: &str, code: &str) -> Result<Session, Error> {
-    let body = json!({ "type": "email", "email": email, "token": code });
-    let (status, value) = request("POST", "/auth/v1/verify", None, Some(body), None).await?;
+/// Supabase identifica a las personas por un correo. Aquí el tutor elige un usuario y la app
+/// lo convierte en una dirección interna que nunca recibe mensajes.
+fn email_of(username: &str) -> String {
+    format!("{username}@{USER_DOMAIN}")
+}
+
+fn auth_error(status: u16, value: &Value) -> Error {
+    let code = ["error_code", "code"].iter().find_map(|k| value[*k].as_str()).unwrap_or("");
+    let text = match code {
+        "invalid_credentials" => "Usuario o contraseña incorrectos.",
+        "user_already_exists" | "email_exists" => "Ese nombre de usuario ya está en uso. Elige otro.",
+        "weak_password" => "La contraseña es demasiado débil. Usa al menos 8 caracteres con letras y números.",
+        "signup_disabled" => "Ahora mismo no se pueden crear cuentas nuevas.",
+        _ if status == 429 || code.contains("rate_limit") => "Demasiados intentos seguidos. Espera unos minutos y vuelve a probar.",
+        _ => "No se pudo completar. Revisa los datos e inténtalo de nuevo.",
+    };
+    Error::Server(text.into())
+}
+
+/// Crea una cuenta nueva y deja la sesión iniciada.
+pub async fn sign_up(username: &str, password: &str) -> Result<Session, Error> {
+    let body = json!({ "email": email_of(username), "password": password });
+    let (status, value) = request("POST", "/auth/v1/signup", None, Some(body), None).await?;
     if !(200..300).contains(&status) {
-        return Err(if status == 429 {
-            server_message(status, &value, "")
-        } else {
-            Error::Server("El código no es correcto o ha caducado. Pide uno nuevo.".into())
-        });
+        return Err(auth_error(status, &value));
+    }
+    let session = session_from(&value)
+        .ok_or_else(|| Error::Server("El servidor todavía pide confirmar el correo: hay que desactivarlo en Supabase (Authentication → Sign In / Providers → Email).".into()))?;
+    store_session(&session);
+    Ok(session)
+}
+
+/// Entra con una cuenta existente.
+pub async fn sign_in(username: &str, password: &str) -> Result<Session, Error> {
+    let body = json!({ "email": email_of(username), "password": password });
+    let (status, value) = request("POST", "/auth/v1/token?grant_type=password", None, Some(body), None).await?;
+    if !(200..300).contains(&status) {
+        return Err(auth_error(status, &value));
     }
     let session = session_from(&value).ok_or_else(|| Error::Server("Respuesta inesperada del servidor.".into()))?;
     store_session(&session);
