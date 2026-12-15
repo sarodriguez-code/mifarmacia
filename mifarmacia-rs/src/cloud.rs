@@ -317,3 +317,107 @@ pub async fn remove_tutor(session: &Session, tutor_id: &str) -> Result<(), Error
         _ => Err(Error::Server("No se pudo quitar al tutor. Inténtalo de nuevo.".into())),
     }
 }
+
+/// Un paciente al que gestiona este tutor.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Person {
+    pub id: String,
+    pub username: String,
+    pub name: String,
+}
+
+pub async fn people(session: &Session) -> Result<Vec<Person>, Error> {
+    let (status, value) = request("POST", "/rest/v1/rpc/mis_personas", Some(&session.access_token), Some(json!({})), None).await?;
+    if status == 401 {
+        return Err(Error::Auth);
+    }
+    let rows = value.as_array().ok_or_else(|| Error::Server("No se pudo leer la lista de personas.".into()))?;
+    Ok(rows
+        .iter()
+        .map(|row| Person {
+            id: row["persona_id"].as_str().unwrap_or_default().to_string(),
+            username: row["usuario"].as_str().unwrap_or_default().to_string(),
+            name: row["nombre"].as_str().unwrap_or_default().to_string(),
+        })
+        .collect())
+}
+
+/// Canjea el código que ha dado el paciente y queda vinculado a él.
+pub async fn redeem_code(session: &Session, code: &str) -> Result<(), Error> {
+    let (status, value) = request("POST", "/rest/v1/rpc/canjear_codigo", Some(&session.access_token), Some(json!({ "p_codigo": code })), None).await?;
+    if status == 401 {
+        return Err(Error::Auth);
+    }
+    if value["ok"].as_bool() == Some(true) {
+        return Ok(());
+    }
+    let text = match value["error"].as_str() {
+        Some("codigo_invalido") => "El código no es correcto o ha caducado. Pide uno nuevo al paciente.",
+        Some("demasiados_intentos") => "Demasiados códigos erróneos seguidos. Espera unos minutos y vuelve a probar.",
+        Some("es_tu_cuenta") => "Ese código es de tu propia cuenta. Debe darte el código otra persona.",
+        _ => "No se pudo vincular. Inténtalo de nuevo.",
+    };
+    Err(Error::Server(text.into()))
+}
+
+/// Lee los datos de un paciente que gestiona este tutor.
+pub async fn pull_person(session: &Session, id: &str) -> Result<Option<Remote>, Error> {
+    let path = format!("/rest/v1/personas?select=ajustes,rutas,updated_at&id=eq.{id}&limit=1");
+    let (status, value) = request("GET", &path, Some(&session.access_token), None, None).await?;
+    if status == 401 {
+        return Err(Error::Auth);
+    }
+    if !(200..300).contains(&status) {
+        return Err(Error::Server("No se pudieron leer los datos de la persona.".into()));
+    }
+    Ok(value.as_array().and_then(|rows| rows.first()).map(|row| Remote {
+        ajustes: row["ajustes"].clone(),
+        rutas: row["rutas"].clone(),
+        updated_at: row["updated_at"].as_str().unwrap_or_default().to_string(),
+    }))
+}
+
+pub enum PersonSave {
+    /// Guardado; lleva la nueva fecha del servidor.
+    Saved(String),
+    /// Alguien (normalmente el propio paciente) cambió los datos mientras se editaban, o ya no hay acceso.
+    Changed,
+}
+
+/// Guarda los cambios de un tutor. Solo se aplica si nadie más ha tocado la ficha desde que se leyó.
+pub async fn push_person(session: &Session, id: &str, read_at: &str, ajustes: &Value, rutas: &Value) -> Result<PersonSave, Error> {
+    let path = format!("/rest/v1/personas?id=eq.{id}&updated_at=eq.{}", read_at.replace('+', "%2B"));
+    let body = json!({ "ajustes": ajustes, "rutas": rutas });
+    let (status, value) = request("PATCH", &path, Some(&session.access_token), Some(body), Some("return=representation")).await?;
+    if status == 401 {
+        return Err(Error::Auth);
+    }
+    if !(200..300).contains(&status) {
+        return Err(Error::Server("No se pudieron guardar los cambios.".into()));
+    }
+    Ok(match value.as_array().and_then(|rows| rows.first()).and_then(|row| row["updated_at"].as_str()) {
+        Some(at) => PersonSave::Saved(at.to_string()),
+        None => PersonSave::Changed,
+    })
+}
+
+/// El tutor deja de gestionar a este paciente (el paciente y sus datos no se tocan).
+pub async fn leave_person(session: &Session, id: &str) -> Result<(), Error> {
+    let path = format!("/rest/v1/vinculos?persona_id=eq.{id}&tutor_id=eq.{}", session.user_id);
+    let (status, _) = request("DELETE", &path, Some(&session.access_token), None, None).await?;
+    match status {
+        200..=299 => Ok(()),
+        401 => Err(Error::Auth),
+        _ => Err(Error::Server("No se pudo dejar de gestionar a la persona.".into())),
+    }
+}
+
+/// Borra la cuenta del paciente y todos sus datos.
+pub async fn delete_person_account(session: &Session, id: &str) -> Result<(), Error> {
+    let (status, _) = request("POST", "/rest/v1/rpc/borrar_cuenta_persona", Some(&session.access_token), Some(json!({ "p_persona": id })), None).await?;
+    match status {
+        200..=299 => Ok(()),
+        401 => Err(Error::Auth),
+        _ => Err(Error::Server("No se pudo borrar la cuenta de la persona.".into())),
+    }
+}

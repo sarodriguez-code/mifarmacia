@@ -62,8 +62,15 @@ fn forget_markers() {
     }
 }
 
+/// Ajustes sin el PIN y rutas, tal como se guardan en la nube.
+pub fn payload_of(settings: &Settings, routes: &Routes) -> (Value, Value) {
+    let mut settings = settings.clone();
+    settings.safety.pin.clear();
+    (serde_json::to_value(settings).unwrap_or(Value::Null), serde_json::to_value(routes).unwrap_or(Value::Null))
+}
+
 /// Resumen estable (FNV-1a) para comparar datos sin guardarlos dos veces.
-fn digest(ajustes: &Value, rutas: &Value) -> String {
+pub fn digest(ajustes: &Value, rutas: &Value) -> String {
     let mut hash: u64 = 0xcbf29ce484222325;
     for byte in format!("{ajustes}|{rutas}").bytes() {
         hash ^= u64::from(byte);
@@ -109,20 +116,22 @@ impl Cloud {
             }
         });
 
+        // Al volver a la app se recogen los cambios que haya hecho un tutor desde otro móvil.
+        window_event_listener_untyped("visibilitychange", move |_| {
+            let visible = document().visibility_state() == web_sys::VisibilityState::Visible;
+            if visible && cloud.username.get_untracked().is_some() && !cloud.tutor.get_untracked() {
+                cloud.sync();
+            }
+        });
+
         if cloud.username.get_untracked().is_some() && !cloud.tutor.get_untracked() {
             cloud.sync();
         }
         cloud
     }
 
-    /// Ajustes sin el PIN y rutas, tal como se guardan en la nube.
     fn payload(&self) -> (Value, Value) {
-        let mut settings = self.settings.get_untracked();
-        settings.safety.pin.clear();
-        (
-            serde_json::to_value(settings).unwrap_or(Value::Null),
-            serde_json::to_value(self.routes.get_untracked()).unwrap_or(Value::Null),
-        )
+        payload_of(&self.settings.get_untracked(), &self.routes.get_untracked())
     }
 
     fn is_dirty(&self) -> bool {
@@ -254,6 +263,11 @@ impl Cloud {
         if !tutor {
             self.sync();
         }
+    }
+
+    /// El servidor ya no acepta la sesión: se vuelve a la pantalla de entrada.
+    pub fn session_expired(self) {
+        self.finish(Err(Error::Auth));
     }
 
     pub fn sign_out(self) {

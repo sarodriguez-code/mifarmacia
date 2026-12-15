@@ -10,10 +10,10 @@ use wasm_bindgen::JsCast;
 use crate::model::{RouteKey, Routes, Settings};
 use crate::sync::Cloud;
 use crate::ui::{focus_el, scroll_top, BackIcon};
-pub use forms::{CARD, FOCUS, SECONDARY};
-use forms::{Pharmacies, SaveBack, SettingsForm, TutorTitle, FIELD, PRIMARY};
+pub use forms::{CARD, FIELD, FOCUS, PRIMARY, SECONDARY};
+use forms::{Pharmacies, SaveBack, SettingsForm, TutorTitle};
 pub use account::AuthForm;
-use account::Account;
+use account::{Account, RemoteAccount};
 use walk::WalkRoute;
 
 /// PIN con el que nace toda cuenta. Mientras no se cambie, el modo tutor no deja pasar de ahí.
@@ -261,7 +261,7 @@ fn MenuRow(title: &'static str, icon: Glyph, subtitle: String, on_click: Callbac
 }
 
 #[component]
-fn SettingsMenu(settings: Settings, notice: String, on_page: Callback<Page>) -> impl IntoView {
+fn SettingsMenu(settings: Settings, notice: String, on_page: Callback<Page>, #[prop(optional)] remote: bool) -> impl IntoView {
     let usual = settings
         .pharmacies
         .iter()
@@ -275,14 +275,18 @@ fn SettingsMenu(settings: Settings, notice: String, on_page: Callback<Page>) -> 
         (Page::Contacts, "Contactos de emergencia", Glyph::Phone, "Contacto principal y secundario".to_string()),
         (Page::Safety, "Seguridad", Glyph::Radius, format!("{} m de tolerancia · PIN y avisos", settings.safety.radius)),
         (Page::Consent, "Consentimientos", Glyph::Consent, "Autorizaciones, firma y fecha".to_string()),
-        (
-            Page::Account,
-            "Cuenta y copia en la nube",
-            Glyph::Cloud,
-            use_context::<Cloud>()
-                .and_then(|cloud| cloud.username.get_untracked())
-                .unwrap_or_else(|| "Sin cuenta · opcional".into()),
-        ),
+        if remote {
+            (Page::Account, "Esta persona", Glyph::Cloud, "Dejar de gestionarla o borrar su cuenta".to_string())
+        } else {
+            (
+                Page::Account,
+                "Cuenta y copia en la nube",
+                Glyph::Cloud,
+                use_context::<Cloud>()
+                    .and_then(|cloud| cloud.username.get_untracked())
+                    .unwrap_or_else(|| "Sin cuenta · opcional".into()),
+            )
+        },
     ];
 
     view! {
@@ -306,8 +310,19 @@ fn SettingsMenu(settings: Settings, notice: String, on_page: Callback<Page>) -> 
 }
 
 #[component]
-pub fn TutorMode(settings: RwSignal<Settings>, routes: RwSignal<Routes>, on_exit: Callback<()>) -> impl IntoView {
-    let page = RwSignal::new(Page::Pin);
+pub fn TutorMode(
+    settings: RwSignal<Settings>,
+    routes: RwSignal<Routes>,
+    on_exit: Callback<()>,
+    /// Un tutor edita a distancia a otra persona: sin PIN, sin fotos nuevas y con acciones sobre la persona.
+    #[prop(optional)]
+    remote: bool,
+    #[prop(optional)] on_leave: Option<Callback<()>>,
+    #[prop(optional)] on_delete: Option<Callback<()>>,
+    #[prop(optional, into)] person_name: String,
+) -> impl IntoView {
+    let person_name = StoredValue::new(person_name);
+    let page = RwSignal::new(if remote { Page::Settings } else { Page::Pin });
     let route = RwSignal::new(RouteKey::Out);
     let notice = RwSignal::new(String::new());
     let frame = NodeRef::<html::Main>::new();
@@ -374,6 +389,7 @@ pub fn TutorMode(settings: RwSignal<Settings>, routes: RwSignal<Routes>, on_exit
                     <SettingsMenu
                         settings=settings.get_untracked()
                         notice=notice.get_untracked()
+                        remote
                         on_page=Callback::new(move |next| {
                             notice.set(String::new());
                             page.set(next);
@@ -382,7 +398,7 @@ pub fn TutorMode(settings: RwSignal<Settings>, routes: RwSignal<Routes>, on_exit
                 }
                 .into_any(),
                 section @ (Page::Profile | Page::Contacts | Page::Safety | Page::Consent) => view! {
-                    <SettingsForm page=section settings=settings.get_untracked() on_save=save_settings on_back=go_back_cb />
+                    <SettingsForm page=section settings=settings.get_untracked() on_save=save_settings on_back=go_back_cb remote />
                 }
                 .into_any(),
                 Page::ChangePin => view! {
@@ -391,6 +407,15 @@ pub fn TutorMode(settings: RwSignal<Settings>, routes: RwSignal<Routes>, on_exit
                         notice.set("PIN cambiado. Apúntalo: no se puede recuperar.".into());
                         page.set(Page::Settings);
                     }) />
+                }
+                .into_any(),
+                Page::Account if remote => view! {
+                    <RemoteAccount
+                        name=person_name.get_value()
+                        on_leave=on_leave.unwrap_or_else(|| Callback::new(|_| {}))
+                        on_delete=on_delete.unwrap_or_else(|| Callback::new(|_| {}))
+                        on_back=go_back_cb
+                    />
                 }
                 .into_any(),
                 Page::Account => view! { <Account on_back=go_back_cb /> }.into_any(),
@@ -442,6 +467,7 @@ pub fn TutorMode(settings: RwSignal<Settings>, routes: RwSignal<Routes>, on_exit
                             route=key
                             saved_steps=routes.with_untracked(|r| r.get(key).clone())
                             allow_photos=settings.with_untracked(|s| s.consent.photos)
+                            remote
                             on_back=go_back_cb
                             on_save=Callback::new(move |steps| {
                                 routes.update(|r| r.set(key, steps));

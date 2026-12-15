@@ -87,6 +87,10 @@ pub fn WalkRoute(
     on_back: Callback<()>,
     route: RouteKey,
     allow_photos: bool,
+    /// Edición a distancia por un tutor: las fotos viven en el móvil del paciente, así que aquí
+    /// solo se cambian textos, direcciones y orden de los hitos que ya existen.
+    #[prop(optional)]
+    remote: bool,
 ) -> impl IntoView {
     let steps = RwSignal::new(saved_steps);
     let draft = RwSignal::new(None::<Draft>);
@@ -319,25 +323,32 @@ pub fn WalkRoute(
             </p>
         </div>
         <div class="grid gap-2">
-            <Show when=move || !show_camera.get()>
+            <Show when=move || !show_camera.get() && !remote>
                 <button type="button" on:click=move |_| show_camera.set(true) class=SECONDARY>
                     <Icon name=Glyph::Camera />
                     "Caminar la ruta"
                 </button>
             </Show>
-            <button
-                node_ref=add_button
-                type="button"
-                class=PRIMARY
-                on:click=move |_| {
-                    notice.set(String::new());
-                    draft.set(Some(Draft { index: None, step: RouteStep::default() }));
-                }
-            >
-                <Icon name=Glyph::Plus />
-                "Añadir hito"
-            </button>
-            <Show when=move || !draft_open.get() && !show_camera.get()>
+            {remote.then(|| view! {
+                <p class="rounded-xl bg-[#E3F2FD] px-3 py-2.5 text-sm text-[#0D47A1]">
+                    "Las fotos se hacen caminando la ruta en el móvil de la persona. Desde aquí puedes cambiar textos, direcciones y el orden."
+                </p>
+            })}
+            <Show when=move || !remote>
+                <button
+                    node_ref=add_button
+                    type="button"
+                    class=PRIMARY
+                    on:click=move |_| {
+                        notice.set(String::new());
+                        draft.set(Some(Draft { index: None, step: RouteStep::default() }));
+                    }
+                >
+                    <Icon name=Glyph::Plus />
+                    "Añadir hito"
+                </button>
+            </Show>
+            <Show when=move || !draft_open.get() && !show_camera.get() && !remote>
                 <div class="grid grid-cols-2 gap-2">
                     <button type="button" class=SECONDARY on:click=move |_| capture()>"Hacer foto"</button>
                     <button type="button" class=SECONDARY on:click=move |_| open_gallery()>"Subir foto de la galería"</button>
@@ -428,7 +439,7 @@ pub fn WalkRoute(
                     let (image, position) = draft_photo.get();
                     (!image.is_empty()).then(|| view! { <Photo src=image position class="h-32 w-full rounded-xl" /> })
                 }}
-                <div class="grid grid-cols-2 gap-2">
+                <div class="grid grid-cols-2 gap-2" class:hidden=remote>
                     <button type="button" class=SECONDARY on:click=move |_| capture()>"Hacer foto"</button>
                     <button type="button" class=SECONDARY on:click=move |_| open_gallery()>"Subir foto de la galería"</button>
                     <Show when=move || draft_photo.get().0.is_empty()>

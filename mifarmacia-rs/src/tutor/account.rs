@@ -271,3 +271,32 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
         <button type="button" class=format!("{SECONDARY} mt-3 min-h-14 uppercase")  on:click=move |_| on_back.run(())>"Volver"</button>
     }
 }
+
+/// Acciones de un tutor sobre la persona que está editando.
+#[component]
+pub fn RemoteAccount(name: String, on_leave: Callback<()>, on_delete: Callback<()>, on_back: Callback<()>) -> impl IntoView {
+    let confirm_leave = RwSignal::new(false);
+    let confirm_delete = RwSignal::new(false);
+    let shown = if name.is_empty() { "esta persona".to_string() } else { name };
+
+    view! {
+        <TutorTitle title="Esta persona" sub=format!("Estás gestionando a {shown}.") />
+        <section class=format!("{CARD} grid gap-3 p-4")>
+            <p class="text-sm text-[#3D4D43]">
+                "Los cambios que haces aquí llegan al móvil de la persona la próxima vez que abra la app. Las fotos y el PIN no se tocan desde aquí."
+            </p>
+            <button type="button" class=SECONDARY on:click=move |_| {
+                if confirm_leave.get_untracked() { on_leave.run(()) } else { confirm_leave.set(true) }
+            }>
+                {move || if confirm_leave.get() { "Pulsa otra vez para dejar de gestionarla" } else { "Dejar de gestionar a esta persona" }}
+            </button>
+            <p class="text-sm text-[#3D4D43]">"La persona y sus datos no se borran: solo dejas de verla en tu lista."</p>
+            <button type="button" class=DANGER on:click=move |_| {
+                if confirm_delete.get_untracked() { on_delete.run(()) } else { confirm_delete.set(true) }
+            }>
+                {move || if confirm_delete.get() { "Pulsa otra vez para borrar su cuenta y sus datos" } else { "Borrar la cuenta de la persona y sus datos" }}
+            </button>
+        </section>
+        <button type="button" class=format!("{SECONDARY} mt-3 min-h-14 uppercase") on:click=move |_| on_back.run(())>"Volver"</button>
+    }
+}

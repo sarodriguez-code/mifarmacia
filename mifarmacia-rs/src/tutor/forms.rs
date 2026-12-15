@@ -169,6 +169,9 @@ pub fn SettingsForm(
     settings: Settings,
     on_save: Callback<Settings>,
     on_back: Callback<()>,
+    /// Edición a distancia por un tutor: el PIN es del móvil del paciente y no se toca desde aquí.
+    #[prop(optional)]
+    remote: bool,
 ) -> impl IntoView {
     let notice = RwSignal::new(String::new());
     let (title, description) = form_info(page);
@@ -310,11 +313,13 @@ pub fn SettingsForm(
         Page::Safety => view! {
             <OptionSet name="radius" title="Radio de tolerancia de desvío" value=safety.radius options=vec![(20, "20 m"), (35, "35 m"), (50, "50 m")] />
             <OptionSet name="delay" title="Tiempo antes del aviso silencioso" value=safety.delay options=vec![(1, "1 min"), (2, "2 min")] />
-            <fieldset class="grid gap-2 border-y border-[#DEE5DF] py-3">
-                <legend class="pr-2 text-sm font-bold">"Cambiar PIN del tutor"</legend>
-                <TextField label="Nuevo PIN" name="pin" type_="password" inputmode="numeric" maxlength=4 pattern="[0-9]{4}" placeholder="4 dígitos" />
-                <TextField label="Repetir PIN" name="confirmation" type_="password" inputmode="numeric" maxlength=4 pattern="[0-9]{4}" />
-            </fieldset>
+            {(!remote).then(|| view! {
+                <fieldset class="grid gap-2 border-y border-[#DEE5DF] py-3">
+                    <legend class="pr-2 text-sm font-bold">"Cambiar PIN del tutor"</legend>
+                    <TextField label="Nuevo PIN" name="pin" type_="password" inputmode="numeric" maxlength=4 pattern="[0-9]{4}" placeholder="4 dígitos" />
+                    <TextField label="Repetir PIN" name="confirmation" type_="password" inputmode="numeric" maxlength=4 pattern="[0-9]{4}" />
+                </fieldset>
+            })}
             <fieldset>
                 <legend class="text-sm font-bold">"Avisos al tutor"</legend>
                 <Check name="departure" checked=safety.departure>"Al salir"</Check>

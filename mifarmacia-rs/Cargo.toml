@@ -22,7 +22,7 @@ features = [
   "MediaStreamTrack", "MediaStreamConstraints", "FileReader", "File", "FileList", "Blob",
   "FormData", "PointerEvent", "KeyboardEvent", "Event", "EventTarget", "Performance",
   "Location", "MediaQueryList", "IdbFactory", "IdbDatabase", "IdbOpenDbRequest",
-  "IdbRequest", "IdbObjectStore", "IdbTransaction", "IdbTransactionMode", "Response", "Url", "Headers", "Request", "RequestInit", "FocusOptions", "DomRect", "ServiceWorkerContainer", "ProgressEvent",
+  "IdbRequest", "IdbObjectStore", "IdbTransaction", "IdbTransactionMode", "Response", "Url", "Headers", "VisibilityState", "Request", "RequestInit", "FocusOptions", "DomRect", "ServiceWorkerContainer", "ProgressEvent",
 ]
 
 [profile.release]
