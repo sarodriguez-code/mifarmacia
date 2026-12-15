@@ -1,3 +1,4 @@
+mod account;
 mod forms;
 mod walk;
 
@@ -7,8 +8,10 @@ use leptos::prelude::*;
 use wasm_bindgen::JsCast;
 
 use crate::model::{RouteKey, Routes, Settings};
+use crate::sync::Cloud;
 use crate::ui::{focus_el, scroll_top, BackIcon};
 use forms::{Pharmacies, SaveBack, SettingsForm, TutorTitle, CARD, FOCUS, PRIMARY};
+use account::Account;
 use walk::WalkRoute;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -22,6 +25,7 @@ pub enum Page {
     Contacts,
     Safety,
     Consent,
+    Account,
 }
 
 #[derive(Clone, Copy)]
@@ -37,6 +41,7 @@ pub enum Glyph {
     Erase,
     Plus,
     Consent,
+    Cloud,
 }
 
 impl Glyph {
@@ -52,6 +57,7 @@ impl Glyph {
             Glyph::Chevron => "m9 5 7 7-7 7",
             Glyph::Erase => "M9 5h12v14H9l-7-7 7-7Zm3 4 6 6m0-6-6 6",
             Glyph::Plus => "M12 5v14M5 12h14",
+            Glyph::Cloud => "M7 18a4 4 0 0 1-.5-7.97A5.5 5.5 0 0 1 17 8.5 4.5 4.5 0 0 1 17.5 18H7Z",
             Glyph::Consent => "M7 3h7l5 5v13H5V3h2Zm7 0v6h5m-10 6 2 2 4-4",
         }
     }
@@ -182,7 +188,7 @@ fn PinPad(valid_pin: String, on_unlock: Callback<()>) -> impl IntoView {
 
 #[component]
 fn MenuRow(title: &'static str, icon: Glyph, subtitle: String, on_click: Callback<()>) -> impl IntoView {
-    let blue = matches!(icon, Glyph::Phone | Glyph::Radius | Glyph::Consent);
+    let blue = matches!(icon, Glyph::Phone | Glyph::Radius | Glyph::Consent | Glyph::Cloud);
     view! {
         <button
             type="button"
@@ -219,6 +225,14 @@ fn SettingsMenu(settings: Settings, notice: String, on_page: Callback<Page>) -> 
         (Page::Contacts, "Contactos de emergencia", Glyph::Phone, "Contacto principal y secundario".to_string()),
         (Page::Safety, "Seguridad", Glyph::Radius, format!("{} m de tolerancia · PIN y avisos", settings.safety.radius)),
         (Page::Consent, "Consentimientos", Glyph::Consent, "Autorizaciones, firma y fecha".to_string()),
+        (
+            Page::Account,
+            "Cuenta y copia en la nube",
+            Glyph::Cloud,
+            use_context::<Cloud>()
+                .and_then(|cloud| cloud.email.get_untracked())
+                .unwrap_or_else(|| "Sin cuenta · opcional".into()),
+        ),
     ];
 
     view! {
@@ -317,6 +331,7 @@ pub fn TutorMode(settings: RwSignal<Settings>, routes: RwSignal<Routes>, on_exit
                     <SettingsForm page=section settings=settings.get_untracked() on_save=save_settings on_back=go_back_cb />
                 }
                 .into_any(),
+                Page::Account => view! { <Account on_back=go_back_cb /> }.into_any(),
                 Page::Pharmacies => view! {
                     <Pharmacies settings=settings.get_untracked() on_save=save_settings on_back=go_back_cb />
                 }
