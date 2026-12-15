@@ -1,7 +1,7 @@
 // Service worker de MiFarmacia: permite abrir la app sin cobertura.
 // Al instalarse descarga la página, el wasm, el JS, el CSS y las fuentes, cuyos nombres
 // llevan un hash que cambia en cada compilación, así que se leen de la propia página.
-const CACHE = 'mifarmacia-rs-v4'
+const CACHE = 'mifarmacia-rs-v5'
 const STATIC = [
   '/manifest.webmanifest',
   '/favicon.png',
