@@ -5,6 +5,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use super::forms::{TutorTitle, CARD, FIELD, PRIMARY, SECONDARY};
+use crate::captcha;
 use crate::cloud::{self, Linked};
 use crate::privacy::PrivacyPolicy;
 use crate::sync::{Cloud, Status};
@@ -26,6 +27,18 @@ pub fn AuthForm() -> impl IntoView {
     let show_policy = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let message = RwSignal::new(String::new());
+
+    // Verificación contra cuentas falsas (solo si hay clave de sitio configurada).
+    let captcha_token = RwSignal::new(None::<String>);
+    let captcha_box = NodeRef::<leptos::html::Div>::new();
+    let captcha_widget = StoredValue::new_local(None::<wasm_bindgen::JsValue>);
+    if captcha::enabled() {
+        captcha_box.on_load(move |container| {
+            captcha::render(container.into(), Callback::new(move |token| captcha_token.set(token)), captcha_widget);
+        });
+    }
+
+    on_cleanup(move || captcha::remove(captcha_widget));
 
     let submit = move |event: SubmitEvent| {
         event.prevent_default();
@@ -58,18 +71,28 @@ pub fn AuthForm() -> impl IntoView {
             message.set("Escribe la contraseña.".into());
             return;
         }
+        let token = captcha_token.get_untracked();
+        if captcha::enabled() && token.is_none() {
+            message.set("Espera a que termine la verificación antes de continuar.".into());
+            return;
+        }
         username.set(name.clone());
         busy.set(true);
         message.set(String::new());
         spawn_local(async move {
-            let result = if signing_up { cloud::sign_up(&name, &pass, as_tutor).await } else { cloud::sign_in(&name, &pass).await };
+            let result = if signing_up { cloud::sign_up(&name, &pass, as_tutor, token).await } else { cloud::sign_in(&name, &pass, token).await };
             match result {
                 Ok(session) => {
                     password.set(String::new());
                     repeat.set(String::new());
                     cloud.signed_in(cloud::username_of(&session), session.is_tutor());
                 }
-                Err(error) => message.set(error.message()),
+                Err(error) => {
+                    message.set(error.message());
+                    // El token solo sirve una vez: tras un fallo hay que pedir otro.
+                    captcha_token.set(None);
+                    captcha::reset(captcha_widget);
+                }
             }
             let _ = busy.try_set(false);
         });
@@ -134,6 +157,7 @@ pub fn AuthForm() -> impl IntoView {
                             </label>
                         </Show>
                     </Show>
+                    <div node_ref=captcha_box class="min-h-[65px]" class:hidden=!captcha::enabled()></div>
                     <button type="submit" class=PRIMARY disabled=move || busy.get()>
                         {move || if creating.get() { "Crear cuenta" } else { "Entrar" }}
                     </button>

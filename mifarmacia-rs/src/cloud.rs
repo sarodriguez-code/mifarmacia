@@ -154,6 +154,7 @@ fn auth_error(status: u16, value: &Value) -> Error {
     let text = match code {
         "invalid_credentials" => "Usuario o contraseña incorrectos.",
         "user_already_exists" | "email_exists" => "Ese nombre de usuario ya está en uso. Elige otro.",
+        "captcha_failed" => "No se pudo comprobar que eres una persona. Vuelve a intentarlo.",
         "weak_password" => "La contraseña es demasiado débil. Usa al menos 8 caracteres con letras y números.",
         "signup_disabled" => "Ahora mismo no se pueden crear cuentas nuevas.",
         _ if status == 429 || code.contains("rate_limit") => "Demasiados intentos seguidos. Espera unos minutos y vuelve a probar.",
@@ -162,16 +163,24 @@ fn auth_error(status: u16, value: &Value) -> Error {
     Error::Server(text.into())
 }
 
+/// Si hay verificación activa, el token viaja en el cuerpo de la petición.
+fn add_captcha(body: &mut Value, token: Option<String>) {
+    if let Some(token) = token {
+        body["gotrue_meta_security"] = json!({ "captcha_token": token });
+    }
+}
+
 /// Crea una cuenta nueva y deja la sesión iniciada.
-pub async fn sign_up(username: &str, password: &str, tutor: bool) -> Result<Session, Error> {
+pub async fn sign_up(username: &str, password: &str, tutor: bool, captcha: Option<String>) -> Result<Session, Error> {
     let kind = if tutor { "tutor" } else { "paciente" };
     // Se deja constancia de qué versión de la política se aceptó y cuándo.
     let accepted_at = js_sys::Date::new_0().to_iso_string().as_string().unwrap_or_default();
-    let body = json!({
+    let mut body = json!({
         "email": email_of(username),
         "password": password,
         "data": { "tipo": kind, "privacidad": PRIVACY_VERSION, "privacidad_fecha": accepted_at },
     });
+    add_captcha(&mut body, captcha);
     let (status, value) = request("POST", "/auth/v1/signup", None, Some(body), None).await?;
     if !(200..300).contains(&status) {
         return Err(auth_error(status, &value));
@@ -183,8 +192,9 @@ pub async fn sign_up(username: &str, password: &str, tutor: bool) -> Result<Sess
 }
 
 /// Entra con una cuenta existente.
-pub async fn sign_in(username: &str, password: &str) -> Result<Session, Error> {
-    let body = json!({ "email": email_of(username), "password": password });
+pub async fn sign_in(username: &str, password: &str, captcha: Option<String>) -> Result<Session, Error> {
+    let mut body = json!({ "email": email_of(username), "password": password });
+    add_captcha(&mut body, captcha);
     let (status, value) = request("POST", "/auth/v1/token?grant_type=password", None, Some(body), None).await?;
     if !(200..300).contains(&status) {
         return Err(auth_error(status, &value));

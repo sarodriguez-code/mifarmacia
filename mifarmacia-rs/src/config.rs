@@ -18,3 +18,8 @@ pub const PRIVACY_VERSION: &str = "2026-12-15";
 pub const RESPONSABLE_NOMBRE: &str = "[PENDIENTE: nombre del responsable]";
 pub const RESPONSABLE_CONTACTO: &str = "[PENDIENTE: correo de contacto]";
 pub const SUPABASE_REGION: &str = "[PENDIENTE: región del proyecto de Supabase]";
+
+/// Clave de sitio (pública) de Cloudflare Turnstile. Vacía = sin verificación.
+/// Si se rellena, hay que activar también el CAPTCHA en Supabase (Authentication → Attack Protection)
+/// con la clave secreta de Turnstile, que se guarda solo allí.
+pub const TURNSTILE_SITE_KEY: &str = "";

@@ -1,6 +1,7 @@
 use leptos::prelude::*;
 
 mod app;
+mod captcha;
 mod cloud;
 mod config;
 mod install;
