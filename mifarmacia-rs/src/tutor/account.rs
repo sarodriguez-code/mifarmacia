@@ -140,7 +140,11 @@ pub fn AuthForm() -> impl IntoView {
                         </label>
                         <p class="rounded-xl bg-[#FFF3E0] px-3 py-2 text-sm">
                             <strong>"Apúntala en un sitio seguro."</strong>
-                            " No hay correo, así que si se olvida la contraseña no se puede recuperar la cuenta."
+                            {move || if tutor_account.get() {
+                                " No hay correo: si olvidas la contraseña de una cuenta de tutor no se puede recuperar. Tendrías que crear otra y volver a vincular a tus pacientes."
+                            } else {
+                                " No hay correo: si se olvida, un tutor vinculado puede restablecerla desde su cuenta. Si no hay ningún tutor vinculado, no se puede recuperar."
+                            }}
                         </p>
                         <label class="flex items-start gap-2 text-sm">
                             <input type="checkbox" name="privacy" class="mt-1 size-5 shrink-0" prop:checked=move || accepted.get() on:change=move |e| accepted.set(event_target_checked(&e)) />
@@ -332,13 +336,61 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
 
 /// Acciones de un tutor sobre la persona que está editando.
 #[component]
-pub fn RemoteAccount(name: String, on_leave: Callback<()>, on_delete: Callback<()>, on_back: Callback<()>) -> impl IntoView {
+pub fn RemoteAccount(name: String, person_id: String, on_leave: Callback<()>, on_delete: Callback<()>, on_back: Callback<()>) -> impl IntoView {
+    let person_id = StoredValue::new(person_id);
+    let new_password = RwSignal::new(String::new());
+    let reset_message = RwSignal::new(String::new());
+    let reset_busy = RwSignal::new(false);
     let confirm_leave = RwSignal::new(false);
     let confirm_delete = RwSignal::new(false);
     let shown = if name.is_empty() { "esta persona".to_string() } else { name };
 
+    let reset = move |event: SubmitEvent| {
+        event.prevent_default();
+        let password = new_password.get_untracked();
+        if password.chars().count() < 8 {
+            reset_message.set("La contraseña debe tener al menos 8 caracteres.".into());
+            return;
+        }
+        reset_busy.set(true);
+        reset_message.set(String::new());
+        spawn_local(async move {
+            let result = async {
+                let session = cloud::ensure_session().await?;
+                cloud::reset_password(&session, &person_id.get_value(), &password).await
+            }
+            .await;
+            match result {
+                Ok(()) => {
+                    let _ = new_password.try_set(String::new());
+                    let _ = reset_message.try_set("Contraseña cambiada. Dísela a la persona o úsala para entrar en su móvil nuevo.".into());
+                }
+                Err(error) => {
+                    let _ = reset_message.try_set(error.message());
+                }
+            }
+            let _ = reset_busy.try_set(false);
+        });
+    };
+
     view! {
         <TutorTitle title="Esta persona" sub=format!("Estás gestionando a {shown}.") />
+        <form on:submit=reset class=format!("{CARD} mb-3 grid gap-3 p-4")>
+            <h2 class="text-base font-bold">"Restablecer su contraseña"</h2>
+            <p class="text-sm text-[#3D4D43]">
+                "Úsalo si se ha olvidado o si la persona va a entrar en un móvil nuevo. Se cambia al momento; el móvil donde ya tenga la sesión iniciada sigue funcionando."
+            </p>
+            <label class=LABEL>
+                "Nueva contraseña"
+                <input class=FIELD type="password" name="new-password" autocomplete="new-password" minlength="8" maxlength="72" required
+                    prop:value=move || new_password.get()
+                    on:input=move |e| new_password.set(event_target_value(&e)) />
+            </label>
+            <button type="submit" class=SECONDARY disabled=move || reset_busy.get()>"Cambiar la contraseña"</button>
+            <Show when=move || !reset_message.with(String::is_empty)>
+                <p role="status" class="rounded-xl bg-[#E3F2FD] px-3 py-2 text-sm font-semibold text-[#0D47A1]">{move || reset_message.get()}</p>
+            </Show>
+        </form>
         <section class=format!("{CARD} grid gap-3 p-4")>
             <p class="text-sm text-[#3D4D43]">
                 "Los cambios que haces aquí llegan al móvil de la persona la próxima vez que abra la app. Las fotos y el PIN no se tocan desde aquí."

@@ -329,6 +329,7 @@ fn PersonEditor(person: Person, on_exit: Callback<()>) -> impl IntoView {
                 routes
                 remote=true
                 person_name=name.clone()
+                person_id=id.get_value()
                 on_exit=Callback::new(move |_| leave_screen())
                 on_leave=Callback::new(move |_| stop_managing())
                 on_delete=Callback::new(move |_| delete_account())

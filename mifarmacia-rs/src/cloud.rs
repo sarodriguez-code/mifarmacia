@@ -437,3 +437,20 @@ pub async fn delete_person_account(session: &Session, id: &str) -> Result<(), Er
         _ => Err(Error::Server("No se pudo borrar la cuenta de la persona.".into())),
     }
 }
+
+/// Un tutor vinculado restablece la contraseña de la cuenta del paciente (función de servidor).
+pub async fn reset_password(session: &Session, person_id: &str, password: &str) -> Result<(), Error> {
+    let body = json!({ "persona_id": person_id, "password": password });
+    let (status, value) = request("POST", "/functions/v1/restablecer-password", Some(&session.access_token), Some(body), None).await?;
+    let text = match status {
+        200..=299 => return Ok(()),
+        400 if value["error"].as_str().map_or(false, |e| e.starts_with("password")) => {
+            "La contraseña debe tener entre 8 y 72 caracteres y no ser demasiado fácil."
+        }
+        401 => "No se pudo comprobar tu sesión. Cierra sesión, vuelve a entrar e inténtalo de nuevo.",
+        403 => "No tienes permiso: ya no eres tutor de esta persona.",
+        404 => "El servidor todavía no tiene activada la función para restablecer contraseñas.",
+        _ => "No se pudo cambiar la contraseña. Inténtalo de nuevo.",
+    };
+    Err(Error::Server(text.into()))
+}

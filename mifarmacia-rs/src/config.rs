@@ -14,10 +14,10 @@ pub const USER_DOMAIN: &str = "usuarios.mifarmacia.app";
 pub const PRIVACY_VERSION: &str = "2026-12-15";
 
 /// Datos del responsable del tratamiento que aparecen en la política de privacidad.
-/// Hay que sustituirlos por los reales antes de publicar la app.
-pub const RESPONSABLE_NOMBRE: &str = "[PENDIENTE: nombre del responsable]";
-pub const RESPONSABLE_CONTACTO: &str = "[PENDIENTE: correo de contacto]";
-pub const SUPABASE_REGION: &str = "[PENDIENTE: región del proyecto de Supabase]";
+/// SON DATOS DE EJEMPLO: hay que sustituirlos por los reales antes de abrir la app a usuarios.
+pub const RESPONSABLE_NOMBRE: &str = "Asociación MiFarmacia (datos de ejemplo), Calle del Olmo 12, 28000 Madrid";
+pub const RESPONSABLE_CONTACTO: &str = "privacidad@mifarmacia.example";
+pub const SUPABASE_REGION: &str = "Unión Europea (dato de ejemplo)";
 
 /// Clave de sitio (pública) de Cloudflare Turnstile. Vacía = sin verificación.
 /// Si se rellena, hay que activar también el CAPTCHA en Supabase (Authentication → Attack Protection)

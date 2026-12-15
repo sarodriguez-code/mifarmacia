@@ -320,8 +320,10 @@ pub fn TutorMode(
     #[prop(optional)] on_leave: Option<Callback<()>>,
     #[prop(optional)] on_delete: Option<Callback<()>>,
     #[prop(optional, into)] person_name: String,
+    #[prop(optional, into)] person_id: String,
 ) -> impl IntoView {
     let person_name = StoredValue::new(person_name);
+    let person_id = StoredValue::new(person_id);
     let page = RwSignal::new(if remote { Page::Settings } else { Page::Pin });
     let route = RwSignal::new(RouteKey::Out);
     let notice = RwSignal::new(String::new());
@@ -412,6 +414,7 @@ pub fn TutorMode(
                 Page::Account if remote => view! {
                     <RemoteAccount
                         name=person_name.get_value()
+                        person_id=person_id.get_value()
                         on_leave=on_leave.unwrap_or_else(|| Callback::new(|_| {}))
                         on_delete=on_delete.unwrap_or_else(|| Callback::new(|_| {}))
                         on_back=go_back_cb

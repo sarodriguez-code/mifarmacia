@@ -104,6 +104,10 @@ pub fn PrivacyPolicy(on_close: Callback<()>) -> impl IntoView {
                 <p class=P>
                     "La cuenta no está ligada a ningún correo, así que no hay un enlace de recuperación. Guarda la contraseña en un sitio seguro."
                 </p>
+                <ul class="list-disc pl-6">
+                    <li class=LI>"En una cuenta de paciente, cualquier tutor vinculado puede restablecer la contraseña desde su cuenta."</li>
+                    <li class=LI>"Una cuenta de tutor no se puede recuperar: habría que crear otra y volver a vincular a las personas."</li>
+                </ul>
 
                 <h2 class=H2>"10. Cambios"</h2>
                 <p class=P>"Si esta política cambia, se publicará una versión nueva con su fecha."</p>
