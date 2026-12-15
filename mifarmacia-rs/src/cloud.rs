@@ -17,6 +17,8 @@ pub enum Error {
     Offline,
     /// La sesión ya no vale: hay que volver a entrar.
     Auth,
+    /// El paciente todavía no tiene su ficha guardada en la nube.
+    NoRecord,
     /// El servidor ha respondido con un error; lleva un mensaje listo para mostrar.
     Server(String),
 }
@@ -26,6 +28,7 @@ impl Error {
         match self {
             Error::Offline => "No hay conexión. Se guardará en este dispositivo y se subirá cuando vuelva la cobertura.".into(),
             Error::Auth => "La sesión ha caducado. Vuelve a entrar con tu usuario y contraseña.".into(),
+            Error::NoRecord => "Todavía no se han guardado los datos en la nube. Inténtalo de nuevo en unos segundos.".into(),
             Error::Server(text) => text.clone(),
         }
     }
@@ -264,5 +267,53 @@ pub async fn delete_account(session: &Session) -> Result<(), Error> {
         Err(Error::Auth)
     } else {
         Err(Error::Server("No se pudo borrar la cuenta. Inténtalo de nuevo.".into()))
+    }
+}
+
+/// Un tutor vinculado a este paciente.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Linked {
+    pub id: String,
+    pub username: String,
+}
+
+/// Genera un código de un solo uso (10 caracteres, válido 15 minutos) para vincular a un tutor.
+pub async fn generate_code(session: &Session) -> Result<String, Error> {
+    let (status, value) = request("POST", "/rest/v1/rpc/generar_codigo_vinculo", Some(&session.access_token), Some(json!({})), None).await?;
+    if status == 401 {
+        return Err(Error::Auth);
+    }
+    if value["message"].as_str() == Some("sin_ficha") {
+        return Err(Error::NoRecord);
+    }
+    match (status, value.as_str()) {
+        (200..=299, Some(code)) => Ok(code.to_string()),
+        _ => Err(Error::Server("No se pudo generar el código. Inténtalo de nuevo.".into())),
+    }
+}
+
+pub async fn tutors(session: &Session) -> Result<Vec<Linked>, Error> {
+    let (status, value) = request("POST", "/rest/v1/rpc/mis_tutores", Some(&session.access_token), Some(json!({})), None).await?;
+    if status == 401 {
+        return Err(Error::Auth);
+    }
+    let rows = value.as_array().ok_or_else(|| Error::Server("No se pudo leer la lista de tutores.".into()))?;
+    Ok(rows
+        .iter()
+        .map(|row| Linked {
+            id: row["tutor_id"].as_str().unwrap_or_default().to_string(),
+            username: row["usuario"].as_str().unwrap_or_default().to_string(),
+        })
+        .collect())
+}
+
+/// El paciente quita a un tutor: deja de poder ver y editar sus datos.
+pub async fn remove_tutor(session: &Session, tutor_id: &str) -> Result<(), Error> {
+    let path = format!("/rest/v1/vinculos?tutor_id=eq.{tutor_id}");
+    let (status, _) = request("DELETE", &path, Some(&session.access_token), None, None).await?;
+    match status {
+        200..=299 => Ok(()),
+        401 => Err(Error::Auth),
+        _ => Err(Error::Server("No se pudo quitar al tutor. Inténtalo de nuevo.".into())),
     }
 }

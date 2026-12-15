@@ -5,7 +5,7 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 use super::forms::{TutorTitle, CARD, FIELD, PRIMARY, SECONDARY};
-use crate::cloud;
+use crate::cloud::{self, Linked};
 use crate::sync::{Cloud, Status};
 
 const DANGER: &str = "inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[14px] border border-[#B71C1C] bg-white px-3 py-2 text-center text-[0.9375rem] font-semibold text-[#B71C1C] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#0D47A1]";
@@ -122,6 +122,60 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
     let message = RwSignal::new(String::new());
     let confirm_delete = RwSignal::new(false);
 
+    // Vinculación de tutores.
+    let linked = RwSignal::new(Vec::<Linked>::new());
+    let code = RwSignal::new(None::<(String, f64)>);
+    let load_tutors = move || {
+        spawn_local(async move {
+            if let Ok(session) = cloud::ensure_session().await {
+                if let Ok(list) = cloud::tutors(&session).await {
+                    let _ = linked.try_set(list);
+                }
+            }
+        });
+    };
+    Effect::new(move |_| {
+        if cloud.username.get().is_some() {
+            load_tutors();
+        }
+    });
+    let new_code = move |_| {
+        busy.set(true);
+        message.set(String::new());
+        spawn_local(async move {
+            let result = async {
+                let session = cloud::ensure_session().await?;
+                match cloud::generate_code(&session).await {
+                    // Si la ficha aún no está en la nube, se sube y se reintenta.
+                    Err(cloud::Error::NoRecord) => {
+                        cloud.upload_now().await?;
+                        cloud::generate_code(&session).await
+                    }
+                    other => other,
+                }
+            }
+            .await;
+            match result {
+                Ok(text) => code.set(Some((text, js_sys::Date::now() + 15.0 * 60.0 * 1000.0))),
+                Err(error) => message.set(error.message()),
+            }
+            let _ = busy.try_set(false);
+        });
+    };
+    let remove = move |id: String| {
+        spawn_local(async move {
+            let result = async {
+                let session = cloud::ensure_session().await?;
+                cloud::remove_tutor(&session, &id).await
+            }
+            .await;
+            match result {
+                Ok(()) => load_tutors(),
+                Err(error) => message.set(error.message()),
+            }
+        });
+    };
+
     let delete = move |_| {
         if !confirm_delete.get_untracked() {
             confirm_delete.set(true);
@@ -171,6 +225,39 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
                             <p class="text-sm text-[#3D4D43]">"La que no elijas se sustituye. Las fotos no se ven afectadas."</p>
                         </div>
                     </Show>
+                    <div class="grid gap-2 rounded-xl border border-[#DEE5DF] p-3">
+                        <h2 class="text-base font-bold">"Tutores vinculados"</h2>
+                        <Show
+                            when=move || !linked.with(Vec::is_empty)
+                            fallback=|| view! { <p class="text-sm text-[#3D4D43]">"Nadie más gestiona esta cuenta."</p> }
+                        >
+                            <ul class="grid gap-2">
+                                <For each=move || linked.get() key=|t| t.id.clone() let:tutor>
+                                    {
+                                        let id = tutor.id.clone();
+                                        view! {
+                                            <li class="flex items-center justify-between gap-2 text-sm">
+                                                <span class="min-w-0 break-all font-semibold">{tutor.username.clone()}</span>
+                                                <button type="button" class=SECONDARY on:click=move |_| remove(id.clone())>"Quitar"</button>
+                                            </li>
+                                        }
+                                    }
+                                </For>
+                            </ul>
+                        </Show>
+                        <button type="button" class=SECONDARY disabled=move || busy.get() on:click=new_code>"Generar código para vincular un tutor"</button>
+                        {move || code.get().map(|(text, expires)| {
+                            let shown = format!("{}-{}", &text[..text.len().min(5)], text.get(5..).unwrap_or(""));
+                            let at = js_sys::Date::new(&wasm_bindgen::JsValue::from_f64(expires));
+                            let hour = format!("{:02}:{:02}", at.get_hours(), at.get_minutes());
+                            view! {
+                                <div role="status" class="grid gap-1 rounded-xl bg-[#E3F2FD] p-3 text-center">
+                                    <p class="text-3xl font-bold tracking-[0.12em] text-[#0D47A1]">{shown}</p>
+                                    <p class="text-sm text-[#0D47A1]">"Díselo al tutor. Vale hasta las " {hour} " y un solo uso."</p>
+                                </div>
+                            }
+                        })}
+                    </div>
                     <button type="button" class=SECONDARY on:click=move |_| cloud.sync()>"Sincronizar ahora"</button>
                     <button type="button" class=SECONDARY on:click=move |_| cloud.sign_out()>"Cerrar sesión"</button>
                     <button type="button" class=DANGER disabled=move || busy.get() on:click=delete>

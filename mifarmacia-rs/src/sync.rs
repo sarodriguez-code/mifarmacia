@@ -190,6 +190,12 @@ impl Cloud {
         write(SYNCED_HASH, hash);
     }
 
+    /// Sube ya los datos de este móvil (crea la ficha si aún no existe).
+    pub async fn upload_now(self) -> Result<(), Error> {
+        let session = cloud::ensure_session().await?;
+        self.upload(&session).await.map(|_| ())
+    }
+
     async fn upload(&self, session: &Session) -> Result<Status, Error> {
         let (ajustes, rutas) = self.payload();
         let updated_at = cloud::push(session, &ajustes, &rutas).await?;
