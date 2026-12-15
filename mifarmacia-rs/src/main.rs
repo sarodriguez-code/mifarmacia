@@ -6,6 +6,7 @@ mod config;
 mod install;
 mod model;
 mod photos;
+mod privacy;
 mod route;
 mod sos;
 mod storage;

@@ -6,6 +6,7 @@ use leptos::task::spawn_local;
 
 use super::forms::{TutorTitle, CARD, FIELD, PRIMARY, SECONDARY};
 use crate::cloud::{self, Linked};
+use crate::privacy::PrivacyPolicy;
 use crate::sync::{Cloud, Status};
 
 const DANGER: &str = "inline-flex min-h-11 cursor-pointer items-center justify-center rounded-[14px] border border-[#B71C1C] bg-white px-3 py-2 text-center text-[0.9375rem] font-semibold text-[#B71C1C] focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-[#0D47A1]";
@@ -20,6 +21,9 @@ pub fn AuthForm() -> impl IntoView {
     let repeat = RwSignal::new(String::new());
     let creating = RwSignal::new(false);
     let tutor_account = RwSignal::new(false);
+    let accepted = RwSignal::new(false);
+    let authorized = RwSignal::new(false);
+    let show_policy = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let message = RwSignal::new(String::new());
 
@@ -42,6 +46,14 @@ pub fn AuthForm() -> impl IntoView {
                 message.set("Las dos contraseñas no coinciden.".into());
                 return;
             }
+            if !accepted.get_untracked() {
+                message.set("Para crear la cuenta hay que aceptar la política de privacidad.".into());
+                return;
+            }
+            if !as_tutor && !authorized.get_untracked() {
+                message.set("Confirma que tienes la autorización de la persona o de su representante legal.".into());
+                return;
+            }
         } else if pass.is_empty() {
             message.set("Escribe la contraseña.".into());
             return;
@@ -59,11 +71,14 @@ pub fn AuthForm() -> impl IntoView {
                 }
                 Err(error) => message.set(error.message()),
             }
-            busy.set(false);
+            let _ = busy.try_set(false);
         });
     };
 
     view! {
+        <Show when=move || show_policy.get()>
+            <PrivacyPolicy on_close=Callback::new(move |_| show_policy.set(false)) />
+        </Show>
         <Show when=move || !message.with(String::is_empty)>
             <p role="alert" class="mb-3 rounded-xl bg-[#FFEBEE] px-3 py-2 text-sm font-semibold text-[#B71C1C]">{move || message.get()}</p>
         </Show>
@@ -104,6 +119,20 @@ pub fn AuthForm() -> impl IntoView {
                             <strong>"Apúntala en un sitio seguro."</strong>
                             " No hay correo, así que si se olvida la contraseña no se puede recuperar la cuenta."
                         </p>
+                        <label class="flex items-start gap-2 text-sm">
+                            <input type="checkbox" name="privacy" class="mt-1 size-5 shrink-0" prop:checked=move || accepted.get() on:change=move |e| accepted.set(event_target_checked(&e)) />
+                            <span>
+                                "He leído la "
+                                <button type="button" class="cursor-pointer font-semibold text-[#0D47A1] underline" on:click=move |_| show_policy.set(true)>"política de privacidad"</button>
+                                " y la acepto."
+                            </span>
+                        </label>
+                        <Show when=move || !tutor_account.get()>
+                            <label class="flex items-start gap-2 text-sm">
+                                <input type="checkbox" name="authority" class="mt-1 size-5 shrink-0" prop:checked=move || authorized.get() on:change=move |e| authorized.set(event_target_checked(&e)) />
+                                <span>"Tengo la autorización de la persona (o de su representante legal) para guardar sus datos."</span>
+                            </label>
+                        </Show>
                     </Show>
                     <button type="submit" class=PRIMARY disabled=move || busy.get()>
                         {move || if creating.get() { "Crear cuenta" } else { "Entrar" }}
@@ -121,6 +150,7 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
     let busy = RwSignal::new(false);
     let message = RwSignal::new(String::new());
     let confirm_delete = RwSignal::new(false);
+    let show_policy = RwSignal::new(false);
 
     // Vinculación de tutores.
     let linked = RwSignal::new(Vec::<Linked>::new());
@@ -196,8 +226,12 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
         <TutorTitle title="Cuenta y copia en la nube" sub="Guarda los ajustes y las rutas para no perderlos si cambias de móvil." />
 
         <p class="mb-3 rounded-xl bg-[#E3F2FD] px-3 py-2.5 text-sm text-[#0D47A1]">
-            "Las fotos de los hitos no se suben: se quedan solo en este dispositivo. El PIN tampoco."
+            "Las fotos de los hitos no se suben: se quedan solo en este dispositivo. El PIN tampoco. "
+            <button type="button" class="cursor-pointer font-semibold underline" on:click=move |_| show_policy.set(true)>"Política de privacidad"</button>
         </p>
+        <Show when=move || show_policy.get()>
+            <PrivacyPolicy on_close=Callback::new(move |_| show_policy.set(false)) />
+        </Show>
 
         <Show when=move || !message.with(String::is_empty)>
             <p role="status" class="mb-3 rounded-xl bg-[#E8F5E9] px-3 py-2 text-sm font-semibold text-[#124416]">{move || message.get()}</p>

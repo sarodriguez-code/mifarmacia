@@ -7,7 +7,7 @@ use wasm_bindgen::{JsCast, JsValue};
 use wasm_bindgen_futures::JsFuture;
 use web_sys::{Headers, RequestInit, Response};
 
-use crate::config::{SUPABASE_KEY, SUPABASE_URL, USER_DOMAIN};
+use crate::config::{PRIVACY_VERSION, SUPABASE_KEY, SUPABASE_URL, USER_DOMAIN};
 
 const SESSION_KEY: &str = "mifarmacia:session";
 
@@ -165,7 +165,13 @@ fn auth_error(status: u16, value: &Value) -> Error {
 /// Crea una cuenta nueva y deja la sesión iniciada.
 pub async fn sign_up(username: &str, password: &str, tutor: bool) -> Result<Session, Error> {
     let kind = if tutor { "tutor" } else { "paciente" };
-    let body = json!({ "email": email_of(username), "password": password, "data": { "tipo": kind } });
+    // Se deja constancia de qué versión de la política se aceptó y cuándo.
+    let accepted_at = js_sys::Date::new_0().to_iso_string().as_string().unwrap_or_default();
+    let body = json!({
+        "email": email_of(username),
+        "password": password,
+        "data": { "tipo": kind, "privacidad": PRIVACY_VERSION, "privacidad_fecha": accepted_at },
+    });
     let (status, value) = request("POST", "/auth/v1/signup", None, Some(body), None).await?;
     if !(200..300).contains(&status) {
         return Err(auth_error(status, &value));

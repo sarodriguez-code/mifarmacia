@@ -9,3 +9,12 @@ pub const SUPABASE_KEY: &str = "sb_publishable_djK20SwJaxYHSbvvoxaXxQ_X086K9wV";
 
 /// Dominio interno con el que se forma el correo de cada usuario. No recibe correo: no se envía ninguno.
 pub const USER_DOMAIN: &str = "usuarios.mifarmacia.app";
+
+/// Versión de la política de privacidad que se acepta al crear la cuenta (fecha de la última revisión).
+pub const PRIVACY_VERSION: &str = "2026-12-15";
+
+/// Datos del responsable del tratamiento que aparecen en la política de privacidad.
+/// Hay que sustituirlos por los reales antes de publicar la app.
+pub const RESPONSABLE_NOMBRE: &str = "[PENDIENTE: nombre del responsable]";
+pub const RESPONSABLE_CONTACTO: &str = "[PENDIENTE: correo de contacto]";
+pub const SUPABASE_REGION: &str = "[PENDIENTE: región del proyecto de Supabase]";
