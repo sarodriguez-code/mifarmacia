@@ -10,14 +10,18 @@ use wasm_bindgen::JsCast;
 use crate::model::{RouteKey, Routes, Settings};
 use crate::sync::Cloud;
 use crate::ui::{focus_el, scroll_top, BackIcon};
-use forms::{Pharmacies, SaveBack, SettingsForm, TutorTitle, CARD, FOCUS, PRIMARY};
+use forms::{Pharmacies, SaveBack, SettingsForm, TutorTitle, CARD, FIELD, FOCUS, PRIMARY};
 pub use account::AuthForm;
 use account::Account;
 use walk::WalkRoute;
 
+/// PIN con el que nace toda cuenta. Mientras no se cambie, el modo tutor no deja pasar de ahí.
+pub const INITIAL_PIN: &str = "1234";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Page {
     Pin,
+    ChangePin,
     Settings,
     Profile,
     Pharmacies,
@@ -188,6 +192,50 @@ fn PinPad(valid_pin: String, on_unlock: Callback<()>) -> impl IntoView {
 }
 
 #[component]
+fn ChangePin(on_done: Callback<String>) -> impl IntoView {
+    let new_pin = RwSignal::new(String::new());
+    let repeat = RwSignal::new(String::new());
+    let error = RwSignal::new(String::new());
+
+    let submit = move |event: SubmitEvent| {
+        event.prevent_default();
+        let (first, second) = (new_pin.get_untracked(), repeat.get_untracked());
+        if first.len() != 4 || !first.chars().all(|c| c.is_ascii_digit()) {
+            error.set("El PIN debe tener cuatro dígitos.".into());
+        } else if first == INITIAL_PIN {
+            error.set("Elige un PIN distinto del inicial.".into());
+        } else if first != second {
+            error.set("Los dos PIN no coinciden.".into());
+        } else {
+            on_done.run(first);
+        }
+    };
+
+    view! {
+        <TutorTitle title="Elige tu PIN" sub="El PIN inicial es 1234 y hay que cambiarlo. Servirá para entrar en el modo tutor." />
+        <form on:submit=submit class=format!("{CARD} grid gap-3 p-4")>
+            <label class="block text-sm font-bold">
+                "Nuevo PIN"
+                <input class=FIELD type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" required
+                    prop:value=move || new_pin.get()
+                    on:input=move |e| new_pin.set(event_target_value(&e)) />
+            </label>
+            <label class="block text-sm font-bold">
+                "Repetir PIN"
+                <input class=FIELD type="password" inputmode="numeric" maxlength="4" pattern="[0-9]{4}" autocomplete="off" required
+                    prop:value=move || repeat.get()
+                    on:input=move |e| repeat.set(event_target_value(&e)) />
+            </label>
+            <Show when=move || !error.with(String::is_empty)>
+                <p role="alert" class="rounded-xl bg-[#FFEBEE] px-3 py-2 text-sm font-semibold text-[#B71C1C]">{move || error.get()}</p>
+            </Show>
+            <button type="submit" class=PRIMARY>"Guardar PIN"</button>
+            <p class="text-sm text-[#3D4D43]">"El PIN es un bloqueo de este móvil: si cambias de móvil se pedirá de nuevo."</p>
+        </form>
+    }
+}
+
+#[component]
 fn MenuRow(title: &'static str, icon: Glyph, subtitle: String, on_click: Callback<()>) -> impl IntoView {
     let blue = matches!(icon, Glyph::Phone | Glyph::Radius | Glyph::Consent | Glyph::Cloud);
     view! {
@@ -278,7 +326,7 @@ pub fn TutorMode(settings: RwSignal<Settings>, routes: RwSignal<Routes>, on_exit
     });
 
     let go_back = move || match page.get_untracked() {
-        Page::Pin | Page::Settings => on_exit.run(()),
+        Page::Pin | Page::ChangePin | Page::Settings => on_exit.run(()),
         Page::Walk => page.set(Page::RouteList),
         _ => page.set(Page::Settings),
     };
@@ -300,7 +348,7 @@ pub fn TutorMode(settings: RwSignal<Settings>, routes: RwSignal<Routes>, on_exit
                     type="button"
                     on:click=move |_| go_back()
                     aria-label=move || match page.get() {
-                        Page::Pin | Page::Settings => "Volver al inicio",
+                        Page::Pin | Page::ChangePin | Page::Settings => "Volver al inicio",
                         Page::Walk => "Volver a rutas y fotos",
                         _ => "Volver a configuración",
                     }
@@ -314,7 +362,11 @@ pub fn TutorMode(settings: RwSignal<Settings>, routes: RwSignal<Routes>, on_exit
 
             {move || match page.get() {
                 Page::Pin => view! {
-                    <PinPad valid_pin=settings.with_untracked(|s| s.safety.pin.clone()) on_unlock=Callback::new(move |_| page.set(Page::Settings)) />
+                    <PinPad valid_pin=settings.with_untracked(|s| s.safety.pin.clone()) on_unlock=Callback::new(move |_| {
+                        // Con el PIN inicial toca elegir uno propio antes de seguir.
+                        let initial = settings.with_untracked(|s| s.safety.pin == INITIAL_PIN);
+                        page.set(if initial { Page::ChangePin } else { Page::Settings });
+                    }) />
                 }
                 .into_any(),
                 Page::Settings => view! {
@@ -330,6 +382,14 @@ pub fn TutorMode(settings: RwSignal<Settings>, routes: RwSignal<Routes>, on_exit
                 .into_any(),
                 section @ (Page::Profile | Page::Contacts | Page::Safety | Page::Consent) => view! {
                     <SettingsForm page=section settings=settings.get_untracked() on_save=save_settings on_back=go_back_cb />
+                }
+                .into_any(),
+                Page::ChangePin => view! {
+                    <ChangePin on_done=Callback::new(move |pin: String| {
+                        settings.update(|s| s.safety.pin = pin);
+                        notice.set("PIN cambiado. Apúntalo: no se puede recuperar.".into());
+                        page.set(Page::Settings);
+                    }) />
                 }
                 .into_any(),
                 Page::Account => view! { <Account on_back=go_back_cb /> }.into_any(),

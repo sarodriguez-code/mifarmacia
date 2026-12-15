@@ -220,6 +220,10 @@ pub fn SettingsForm(
                     notice.set("Escribe el mismo PIN de cuatro dígitos en los dos campos.".into());
                     return;
                 }
+                if pin == super::INITIAL_PIN {
+                    notice.set("Elige un PIN distinto del inicial.".into());
+                    return;
+                }
                 next.safety = Safety {
                     radius: get("radius").parse().unwrap_or(35),
                     delay: get("delay").parse().unwrap_or(1),
