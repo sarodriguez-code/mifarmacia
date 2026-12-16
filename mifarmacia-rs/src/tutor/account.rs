@@ -27,6 +27,7 @@ pub fn AuthForm() -> impl IntoView {
     let show_policy = RwSignal::new(false);
     let busy = RwSignal::new(false);
     let message = RwSignal::new(String::new());
+    let notice = crate::sync::take_notice();
 
     // Verificación contra cuentas falsas (solo si hay clave de sitio configurada).
     let captcha_token = RwSignal::new(None::<String>);
@@ -102,6 +103,7 @@ pub fn AuthForm() -> impl IntoView {
         <Show when=move || show_policy.get()>
             <PrivacyPolicy on_close=Callback::new(move |_| show_policy.set(false)) />
         </Show>
+        {notice.map(|text| view! { <p role="status" class="mb-3 rounded-xl bg-[#E8F5E9] px-3 py-2 text-sm font-semibold text-[#124416]">{text}</p> })}
         <Show when=move || !message.with(String::is_empty)>
             <p role="alert" class="mb-3 rounded-xl bg-[#FFEBEE] px-3 py-2 text-sm font-semibold text-[#B71C1C]">{move || message.get()}</p>
         </Show>
@@ -242,13 +244,10 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
             return;
         }
         busy.set(true);
-        cloud.delete_account(move |result| {
-            busy.set(false);
-            confirm_delete.set(false);
-            message.set(match result {
-                Ok(()) => "Cuenta borrada. Los datos de la nube se han eliminado; los de este dispositivo siguen aquí.".into(),
-                Err(error) => error.message(),
-            });
+        cloud.delete_account(move |error| {
+            let _ = busy.try_set(false);
+            let _ = confirm_delete.try_set(false);
+            let _ = message.try_set(error.message());
         });
     };
 
@@ -353,8 +352,11 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
                             <button type="button" class=SECONDARY disabled=move || busy.get() on:click=move |_| wipe_step.set(0)>"Cancelar"</button>
                         </div>
                     </Show>
+                    <Show when=move || confirm_delete.get()>
+                        <p class="text-sm font-semibold text-[#B71C1C]">"También se borran para siempre las fotos y las rutas guardadas en este móvil."</p>
+                    </Show>
                     <button type="button" class=DANGER disabled=move || busy.get() on:click=delete>
-                        {move || if confirm_delete.get() { "Pulsa otra vez para borrar la cuenta y sus datos" } else { "Borrar mi cuenta y los datos de la nube" }}
+                        {move || if confirm_delete.get() { "Pulsa otra vez para borrar la cuenta y sus datos" } else { "Borrar mi cuenta y todos sus datos" }}
                     </button>
                 </section>
             }

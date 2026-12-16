@@ -19,6 +19,7 @@ use crate::storage::{ROUTES_KEY, SETTINGS_KEY};
 
 const SYNCED_AT: &str = "mifarmacia:synced_at";
 const SYNCED_HASH: &str = "mifarmacia:synced_hash";
+const NOTICE_KEY: &str = "mifarmacia:aviso";
 
 #[derive(Clone, PartialEq, Debug)]
 pub enum Status {
@@ -310,32 +311,53 @@ impl Cloud {
                 return on_fail("No se han podido borrar las fotos. No se ha borrado nada.".into());
             }
             cloud::sign_out().await;
-            forget_markers();
-            if let Some(storage) = storage() {
-                let _ = storage.remove_item(SETTINGS_KEY);
-                let _ = storage.remove_item(ROUTES_KEY);
-            }
-            // Recargar descarta lo que quede en memoria.
-            let _ = window().location().reload();
+            forget_device();
         });
     }
 
-    pub fn delete_account(self, on_done: impl FnOnce(Result<(), Error>) + 'static) {
+    /// Borra la cuenta y, si el servidor lo confirma, todo lo que quede de ella en este dispositivo.
+    pub fn delete_account(self, on_fail: impl FnOnce(Error) + 'static) {
         spawn_local(async move {
             let result = async {
                 let session = cloud::ensure_session().await?;
                 cloud::delete_account(&session).await
             }
             .await;
-            if result.is_ok() {
-                forget_markers();
-                self.username.set(None);
-                self.tutor.set(false);
-                self.status.set(Status::Idle);
+            match result {
+                Ok(()) => {
+                    // La cuenta ya no existe: se limpia el resto aunque las fotos fallen, y se avisa.
+                    let notice = if crate::photos::delete_all().await.is_ok() {
+                        "Cuenta borrada, junto con las fotos y los datos de este móvil."
+                    } else {
+                        "Cuenta borrada, pero no se han podido borrar las fotos. Borra los datos de la app en el móvil."
+                    };
+                    if let Ok(Some(session)) = window().session_storage() {
+                        let _ = session.set_item(NOTICE_KEY, notice);
+                    }
+                    forget_device();
+                }
+                Err(error) => on_fail(error),
             }
-            on_done(result);
         });
     }
+}
+
+/// Aviso que dejó la pantalla anterior antes de recargar. Solo se muestra una vez.
+pub fn take_notice() -> Option<String> {
+    let session = window().session_storage().ok().flatten()?;
+    let notice = session.get_item(NOTICE_KEY).ok().flatten()?;
+    let _ = session.remove_item(NOTICE_KEY);
+    Some(notice)
+}
+
+/// Quita las rutas y los ajustes de este dispositivo y recarga para descartar lo que haya en memoria.
+fn forget_device() {
+    forget_markers();
+    if let Some(storage) = storage() {
+        let _ = storage.remove_item(SETTINGS_KEY);
+        let _ = storage.remove_item(ROUTES_KEY);
+    }
+    let _ = window().location().reload();
 }
 
 /// Las rutas de la nube pasadas por el modelo, igual que las locales, para poder comparar.
