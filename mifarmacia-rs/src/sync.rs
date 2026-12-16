@@ -62,6 +62,12 @@ fn forget_markers() {
     }
 }
 
+/// Resumen de los datos que trae la app antes de que nadie los cambie.
+fn untouched_digest() -> String {
+    let (ajustes, rutas) = payload_of(&Settings::default(), &Routes::default());
+    digest(&ajustes, &rutas)
+}
+
 /// Ajustes sin el PIN y rutas, tal como se guardan en la nube.
 pub fn payload_of(settings: &Settings, routes: &Routes) -> (Value, Value) {
     let mut settings = settings.clone();
@@ -176,6 +182,11 @@ impl Cloud {
             return Ok(Status::Synced);
         }
         match read(SYNCED_AT) {
+            // Móvil sin nada propio (recién instalado o borrado): se recogen los datos de la nube.
+            None if local_hash == untouched_digest() => {
+                self.apply(&remote);
+                Ok(Status::Synced)
+            }
             // Primera vez en este dispositivo y los dos lados tienen datos distintos.
             None => Ok(Status::Conflict),
             Some(at) if at == remote.updated_at => {
