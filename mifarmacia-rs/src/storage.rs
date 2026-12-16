@@ -1,6 +1,9 @@
 use leptos::prelude::*;
 use serde::{de::DeserializeOwned, Serialize};
 
+pub const SETTINGS_KEY: &str = "mifarmacia:settings";
+pub const ROUTES_KEY: &str = "mifarmacia:routes";
+
 /// Se activa si el navegador no deja guardar (por ejemplo, por falta de espacio).
 #[derive(Clone, Copy)]
 pub struct StorageFull(pub RwSignal<bool>);

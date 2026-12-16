@@ -179,6 +179,8 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
     let message = RwSignal::new(String::new());
     let confirm_delete = RwSignal::new(false);
     let show_policy = RwSignal::new(false);
+    // Borrado de este móvil: 0 sin pedir, 1 pide confirmación, 2 no se pudo guardar en la nube.
+    let wipe_step = RwSignal::new(0u8);
 
     // Vinculación de tutores.
     let linked = RwSignal::new(Vec::<Linked>::new());
@@ -247,6 +249,16 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
                 Ok(()) => "Cuenta borrada. Los datos de la nube se han eliminado; los de este dispositivo siguen aquí.".into(),
                 Err(error) => error.message(),
             });
+        });
+    };
+
+    let wipe = move |force: bool| {
+        busy.set(true);
+        message.set(String::new());
+        cloud.wipe_device(force, move |problem| {
+            let _ = busy.try_set(false);
+            let _ = wipe_step.try_set(2);
+            let _ = message.try_set(problem);
         });
     };
 
@@ -322,6 +334,25 @@ pub fn Account(on_back: Callback<()>) -> impl IntoView {
                     </div>
                     <button type="button" class=SECONDARY on:click=move |_| cloud.sync()>"Sincronizar ahora"</button>
                     <button type="button" class=SECONDARY on:click=move |_| cloud.sign_out()>"Cerrar sesión"</button>
+                    <Show
+                        when=move || wipe_step.get() != 0
+                        fallback=move || view! { <button type="button" class=SECONDARY on:click=move |_| wipe_step.set(1)>"Borrar los datos de este móvil y cerrar sesión"</button> }
+                    >
+                        <div class="grid gap-2 rounded-xl border border-[#B71C1C] p-3">
+                            <p class="text-sm">
+                                <strong>"Las fotos se borran para siempre."</strong>
+                                " La cuenta no se borra: los ajustes y las rutas siguen en la nube y vuelven al entrar. El PIN vuelve a 1234."
+                            </p>
+                            <Show
+                                when=move || wipe_step.get() == 2
+                                fallback=move || view! { <button type="button" class=DANGER disabled=move || busy.get() on:click=move |_| wipe(false)>"Sí, borrar y cerrar sesión"</button> }
+                            >
+                                <p class="text-sm font-semibold text-[#B71C1C]">"No se ha podido guardar todo en la nube. Si continúas, se pierden los cambios sin guardar."</p>
+                                <button type="button" class=DANGER disabled=move || busy.get() on:click=move |_| wipe(true)>"Borrar de todas formas"</button>
+                            </Show>
+                            <button type="button" class=SECONDARY disabled=move || busy.get() on:click=move |_| wipe_step.set(0)>"Cancelar"</button>
+                        </div>
+                    </Show>
                     <button type="button" class=DANGER disabled=move || busy.get() on:click=delete>
                         {move || if confirm_delete.get() { "Pulsa otra vez para borrar la cuenta y sus datos" } else { "Borrar mi cuenta y los datos de la nube" }}
                     </button>

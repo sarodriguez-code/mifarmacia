@@ -15,6 +15,7 @@ use serde_json::Value;
 
 use crate::cloud::{self, Error, Remote, Session};
 use crate::model::{Routes, Settings};
+use crate::storage::{ROUTES_KEY, SETTINGS_KEY};
 
 const SYNCED_AT: &str = "mifarmacia:synced_at";
 const SYNCED_HASH: &str = "mifarmacia:synced_hash";
@@ -288,6 +289,34 @@ impl Cloud {
             self.username.set(None);
             self.tutor.set(false);
             self.status.set(Status::Idle);
+        });
+    }
+
+    /// Borra de este dispositivo las fotos, las rutas, los ajustes y la sesión, sin tocar la cuenta.
+    /// Sin `force`, solo sigue si antes se ha podido guardar todo en la nube.
+    pub fn wipe_device(self, force: bool, on_fail: impl FnOnce(String) + 'static) {
+        spawn_local(async move {
+            if !force {
+                match self.run().await {
+                    Ok(Status::Synced) => {}
+                    Ok(status) => {
+                        self.status.set(status);
+                        return on_fail("Hay datos distintos en la nube y en este móvil.".into());
+                    }
+                    Err(error) => return on_fail(error.message()),
+                }
+            }
+            if crate::photos::delete_all().await.is_err() {
+                return on_fail("No se han podido borrar las fotos. No se ha borrado nada.".into());
+            }
+            cloud::sign_out().await;
+            forget_markers();
+            if let Some(storage) = storage() {
+                let _ = storage.remove_item(SETTINGS_KEY);
+                let _ = storage.remove_item(ROUTES_KEY);
+            }
+            // Recargar descarta lo que quede en memoria.
+            let _ = window().location().reload();
         });
     }
 

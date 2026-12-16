@@ -81,7 +81,7 @@ pub fn PrivacyPolicy(on_close: Callback<()>) -> impl IntoView {
                 <h2 class=H2>"6. Cuánto tiempo se guardan"</h2>
                 <p class=P>
                     "Mientras exista la cuenta. Al borrarla desde la app, se eliminan de inmediato la cuenta, la ficha y los vínculos. "
-                    "Los datos guardados en el propio dispositivo los controlas tú: se quitan al borrar los datos de la app."
+                    "Los datos guardados en el propio dispositivo los controlas tú: se quitan con «Borrar los datos de este móvil» (en la cuenta) o borrando los datos de la app."
                 </p>
 
                 <h2 class=H2>"7. Tus derechos"</h2>

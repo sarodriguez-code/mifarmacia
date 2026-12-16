@@ -91,6 +91,14 @@ pub async fn display_url(image: &str) -> Option<String> {
     Some(url)
 }
 
+/// Borra todas las fotos de este dispositivo.
+pub async fn delete_all() -> Result<(), JsValue> {
+    let db = open().await?;
+    request(&store(&db, IdbTransactionMode::Readwrite)?.clear()?).await?;
+    db.close();
+    Ok(())
+}
+
 /// Borra las fotos que ya no usa ninguna ruta (hitos eliminados o ediciones sin guardar).
 async fn remove_unused(keep: HashSet<String>) -> Result<(), JsValue> {
     let db = open().await?;

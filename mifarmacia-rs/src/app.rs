@@ -99,8 +99,8 @@ pub fn App() -> impl IntoView {
     let storage_full = RwSignal::new(false);
     provide_context(StorageFull(storage_full));
 
-    let settings = persistent("mifarmacia:settings", Settings::default());
-    let routes = persistent("mifarmacia:routes", Routes::default());
+    let settings = persistent(crate::storage::SETTINGS_KEY, Settings::default());
+    let routes = persistent(crate::storage::ROUTES_KEY, Routes::default());
     let cloud = crate::sync::Cloud::new(settings, routes);
     provide_context(cloud);
     // Las fotos viven en IndexedDB; se migran las antiguas y se pide no perder los datos por falta de espacio.
