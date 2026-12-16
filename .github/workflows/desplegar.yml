@@ -1,0 +1,61 @@
+name: Desplegar
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: desplegar
+  cancel-in-progress: false
+
+jobs:
+  desplegar:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: mifarmacia-rs
+    env:
+      TRUNK_VERSION: "0.22.2"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Instalar Rust y el target wasm
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add wasm32-unknown-unknown
+
+      - name: Caché de dependencias de Cargo
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            mifarmacia-rs/target
+          key: cargo-${{ runner.os }}-${{ hashFiles('mifarmacia-rs/Cargo.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+
+      - name: Instalar Trunk
+        run: |
+          base="https://github.com/trunk-rs/trunk/releases/download/v${TRUNK_VERSION}"
+          file="trunk-x86_64-unknown-linux-gnu.tar.gz"
+          curl -sSfL -o "$file" "$base/$file"
+          curl -sSfL -o "$file.sha256" "$base/$file.sha256"
+          sha256sum -c "$file.sha256"
+          tar -xzf "$file"
+          sudo mv trunk /usr/local/bin/trunk
+          rm "$file" "$file.sha256"
+
+      - name: Compilar
+        run: trunk build --release
+
+      - name: Desplegar en Cloudflare
+        run: npx --yes wrangler@4 deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
